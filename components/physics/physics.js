@@ -19,6 +19,7 @@ window.Physics = (() => {
       friction: defaults.friction ?? 0.3,
       drag: defaults.drag ?? 0.12,
       floorFriction: defaults.floorFriction ?? 0.03,
+      calm: 0,
     };
     let style = { color: '#ff5b5b', rainbow: false };
     let radius = 16;
@@ -56,7 +57,8 @@ window.Physics = (() => {
     // dir = +1 squashes the ball flat (floor/ceiling), -1 squashes sideways (walls)
     function impact(b, speed, dir) {
       if (speed < REST_EPS) return;
-      const amp = params.jiggle * (0.00018 + 0.00005 * Math.min(speed, 2000) / 1000);
+      const P = params;
+      const amp = P.jiggle * (1 - P.calm * 0.85) * (0.00018 + 0.00005 * Math.min(speed, 2000) / 1000);
       b.sv += dir * Math.min(speed * amp, 0.35);
     }
 
@@ -103,7 +105,7 @@ window.Physics = (() => {
 
       if (rel > REST_EPS) {
         const dir = Math.abs(ny) > 0.5 ? 1 : -1;
-        const amp = params.jiggle * (0.00018 + 0.00005 * Math.min(rel, 2000) / 1000);
+        const amp = params.jiggle * (1 - params.calm * 0.85) * (0.00018 + 0.00005 * Math.min(rel, 2000) / 1000);
         const squash = Math.min(rel * amp, 0.3);
         a.sv += dir * squash;
         b.sv += dir * squash;
@@ -146,6 +148,13 @@ window.Physics = (() => {
         }
       },
 
+      fling(vx, vy) {
+        for (const b of balls) {
+          b.vx += vx;
+          b.vy += vy;
+        }
+      },
+
       poke(x, y, radius, force) {
         const r2 = radius * radius;
         for (const b of balls) {
@@ -174,7 +183,7 @@ window.Physics = (() => {
         const P = params;
         const squashK = 420;
         const squashD = 13;
-        const jitter = P.jiggle * 0.5;
+        const jitter = P.jiggle * 0.5 * (1 - P.calm);
 
         for (let i = 0; i < balls.length; i++) {
           const b = balls[i];

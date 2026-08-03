@@ -15,64 +15,103 @@
         <button type="button" id="btn-hop">HOP!</button>
       </div>
 
+      <div class="field" data-tip="One-click looks for the whole scene.">
+        <span>Presets</span>
+        <div class="seg seg-4" id="preset-row">
+          <button type="button" data-preset="neon">Neon</button>
+          <button type="button" data-preset="pastel">Pastel</button>
+          <button type="button" data-preset="ocean">Ocean</button>
+          <button type="button" data-preset="fire">Fire</button>
+        </div>
+      </div>
+
       <hr>
 
-      <label class="field">
+      <label class="field" data-tip="How many balls are bouncing. Use [ and ] on the keyboard to change quickly.">
         <span>Ball count</span>
+        <button type="button" class="reset-val" data-key="count" title="Reset to default">&#8635;</button>
         <output id="o-count">80</output>
         <input type="range" id="c-count" min="1" max="300" value="80">
       </label>
 
-      <label class="field">
+      <label class="field" data-tip="Radius of every ball in pixels. Double-click the number to type an exact value.">
         <span>Ball size</span>
+        <button type="button" class="reset-val" data-key="size" title="Reset to default">&#8635;</button>
         <output id="o-size">16</output>
         <input type="range" id="c-size" min="4" max="60" value="16">
       </label>
 
-      <label class="field">
+      <label class="field" data-tip="Weight = how strongly gravity pulls the balls down.">
         <span>Weight (gravity)</span>
+        <button type="button" class="reset-val" data-key="gravity" title="Reset to default">&#8635;</button>
         <output id="o-gravity">50</output>
         <input type="range" id="c-gravity" min="1" max="100" value="50">
       </label>
 
-      <label class="field">
+      <label class="field" data-tip="How wobbly and squishy the balls are when they bounce.">
         <span>Jiggliness</span>
+        <button type="button" class="reset-val" data-key="jiggle" title="Reset to default">&#8635;</button>
         <output id="o-jiggle">50</output>
         <input type="range" id="c-jiggle" min="0" max="100" value="50">
       </label>
 
-      <label class="field">
+      <label class="field" data-tip="How high the balls rebound off the floor and each other.">
         <span>Bounciness</span>
+        <button type="button" class="reset-val" data-key="bounce" title="Reset to default">&#8635;</button>
         <output id="o-bounce">70</output>
         <input type="range" id="c-bounce" min="0" max="100" value="70">
       </label>
 
-      <label class="field">
+      <label class="field" data-tip="Grip between balls. Higher stops touching balls from sliding around.">
         <span>Friction</span>
+        <button type="button" class="reset-val" data-key="friction" title="Reset to default">&#8635;</button>
         <output id="o-friction">20</output>
         <input type="range" id="c-friction" min="0" max="100" value="20">
       </label>
 
       <hr>
 
-      <label class="field">
+      <label class="field" data-tip="Fill color of the balls. (Deselect Rainbow to use this.)">
         <span>Ball color</span>
+        <button type="button" class="reset-val" data-key="color" title="Reset to default">&#8635;</button>
         <input type="color" id="c-color" value="#ff5b5b">
       </label>
 
-      <label class="field check">
+      <label class="field check" data-tip="Give every ball its own random color.">
         <input type="checkbox" id="c-rainbow">
         <span>Rainbow balls</span>
       </label>
 
-      <label class="field">
+      <label class="field" data-tip="Scene background color.">
         <span>Background</span>
+        <button type="button" class="reset-val" data-key="bg" title="Reset to default">&#8635;</button>
         <input type="color" id="c-bg" value="#0f1115">
       </label>
 
       <hr>
 
-      <p class="hint">Click or drag on the canvas to shove the balls. HOP! gives every ball a jump.</p>
+      <div class="field" data-tip="Panel theme. Auto follows your operating system.">
+        <span>Theme</span>
+        <div class="seg seg-3" id="c-theme">
+          <button type="button" data-theme="auto">Auto</button>
+          <button type="button" data-theme="light">Light</button>
+          <button type="button" data-theme="dark">Dark</button>
+        </div>
+      </div>
+
+      <label class="field check" data-tip="Calm the motion down for comfort and accessibility.">
+        <input type="checkbox" id="c-reduced">
+        <span>Reduced motion</span>
+      </label>
+
+      <label class="field check" data-tip="Stronger borders and text for high contrast.">
+        <input type="checkbox" id="c-contrast">
+        <span>High contrast</span>
+      </label>
+
+      <button type="button" id="btn-copy" class="wide">Copy share link</button>
+
+      <p class="hint">Drag on the canvas to shove the balls. HOP! gives every ball a jump.</p>
     </div>
   </template>
 </body>
