@@ -21,35 +21,73 @@ window.Controls = (() => {
       return Math.min(max, Math.max(min, v));
     }
 
-    const bindings = {};
+    const refreshers = {};
 
     for (const [key, inputId, outId] of sliders) {
       const input = $('#' + inputId);
       const output = $('#' + outId);
-      bindings[key] = input;
+
+      const wrap = document.createElement('div');
+      wrap.className = 'range-wrap';
+      input.parentNode.insertBefore(wrap, input);
+      wrap.appendChild(input);
+      const bubble = document.createElement('span');
+      bubble.className = 'bubble';
+      wrap.appendChild(bubble);
+
+      function refresh() {
+        const min = parseFloat(input.min), max = parseFloat(input.max);
+        const pct = max > min ? ((parseFloat(input.value) - min) / (max - min)) * 100 : 0;
+        input.style.setProperty('--pct', pct + '%');
+        bubble.textContent = Math.round(input.value);
+        bubble.style.left = pct + '%';
+      }
+      refreshers[key] = refresh;
+
       input.addEventListener('input', () => {
         output.textContent = Math.round(input.value);
+        refresh();
         callbacks.change(key, Number(input.value));
       });
-      input.addEventListener('change', () => callbacks.commit && callbacks.commit(key));
+      input.addEventListener('change', () => {
+        wrap.classList.remove('dragging');
+        if (callbacks.commit) callbacks.commit(key);
+      });
+      input.addEventListener('pointerdown', () => wrap.classList.add('dragging'));
+      input.addEventListener('keydown', (e) => { if (e.key.startsWith('Arrow')) refresh(); });
+
       makeEditable(output, (val) => {
         const v = clampNum(val, input.min, input.max);
         input.value = v;
         output.textContent = Math.round(v);
-        callbacks.change(key, v);
+        refresh();
+        callbacks.change(key, v, true);
       });
     }
 
-    bindings.color = $('#c-color');
-    $('#c-color').addEventListener('input', (e) => callbacks.change('color', e.target.value));
-    bindings.bg = $('#c-bg');
+    $('#c-color').addEventListener('input', (e) => {
+      callbacks.change('color', e.target.value);
+      updateColorPreview(e.target.value, $('#c-rainbow').checked);
+    });
     $('#c-bg').addEventListener('input', (e) => callbacks.change('bg', e.target.value));
-    bindings.rainbow = $('#c-rainbow');
-    $('#c-rainbow').addEventListener('change', (e) => callbacks.change('rainbow', e.target.checked));
-    bindings.reducedMotion = $('#c-reduced');
+    $('#c-rainbow').addEventListener('change', (e) => {
+      callbacks.change('rainbow', e.target.checked);
+      updateColorPreview($('#c-color').value, e.target.checked);
+    });
+    $('#c-grid').addEventListener('change', (e) => callbacks.change('grid', e.target.checked));
     $('#c-reduced').addEventListener('change', (e) => callbacks.change('reducedMotion', e.target.checked));
-    bindings.highContrast = $('#c-contrast');
     $('#c-contrast').addEventListener('change', (e) => callbacks.change('highContrast', e.target.checked));
+
+    function updateColorPreview(color, rainbow) {
+      const el = $('#color-preview');
+      if (!el) return;
+      if (rainbow) {
+        el.style.background = 'conic-gradient(#ff5b5b, #facc15, #22c55e, #38bdf8, #a855f7, #ff5b5b)';
+        return;
+      }
+      const cols = Ball.shades(color);
+      el.style.background = 'radial-gradient(circle at 35% 30%, ' + cols.highlight + ' 0%, ' + cols.base + ' 55%, ' + cols.shade + ' 100%)';
+    }
 
     const themeBtns = $$('#c-theme button');
     themeBtns.forEach((b) => b.addEventListener('click', () => {
@@ -59,25 +97,60 @@ window.Controls = (() => {
 
     $$('[data-preset]').forEach((b) => b.addEventListener('click', () => callbacks.preset(b.dataset.preset)));
     $$('.reset-val').forEach((b) => b.addEventListener('click', () => callbacks.resetOne(b.dataset.key)));
+    $$('.swatch').forEach((b) => b.addEventListener('click', () => {
+      const key = b.dataset.key;
+      const val = b.dataset.color;
+      if (key === 'color') {
+        $('#c-color').value = val;
+        callbacks.change('color', val);
+        updateColorPreview(val, $('#c-rainbow').checked);
+      } else if (key === 'bg') {
+        $('#c-bg').value = val;
+        callbacks.change('bg', val);
+      }
+    }));
 
     $('#btn-reset').addEventListener('click', () => callbacks.reset());
     $('#btn-pause').addEventListener('click', () => callbacks.pause());
     $('#btn-hop').addEventListener('click', () => callbacks.hop());
     $('#btn-copy').addEventListener('click', () => callbacks.copyLink());
 
-    // Shift = fine tuning: sliders use a finer step while Shift is held.
+    // Collapsible sections.
+    $$('.section-head').forEach((h) => h.addEventListener('click', () => {
+      const s = h.closest('.section');
+      s.classList.toggle('open');
+    }));
+
+    // Mobile bottom-sheet handle.
+    const handle = $('.sheet-handle');
+    if (handle) handle.addEventListener('click', () => mount.classList.toggle('sheet-collapsed'));
+
+    // Ripple on primary buttons.
+    $$('.btn-row button, .wide').forEach((b) => b.addEventListener('click', (e) => {
+      const rect = b.getBoundingClientRect();
+      const r = document.createElement('span');
+      r.className = 'ripple';
+      const d = Math.max(rect.width, rect.height);
+      r.style.width = r.style.height = d + 'px';
+      r.style.left = (e.clientX - rect.left - d / 2) + 'px';
+      r.style.top = (e.clientY - rect.top - d / 2) + 'px';
+      b.appendChild(r);
+      setTimeout(() => r.remove(), 600);
+    }));
+
+    // Shift = fine tuning.
     let shiftHeld = false;
     function setSteps() {
       const step = shiftHeld ? 0.2 : 1;
-      for (const k of ['count', 'size', 'gravity', 'jiggle', 'bounce', 'friction']) {
-        if (bindings[k]) bindings[k].step = step;
+      for (const [key] of sliders) {
+        const input = $('#' + 'c-' + key);
+        if (input) input.step = step;
       }
     }
     setSteps();
     window.addEventListener('keydown', (e) => { if (e.key === 'Shift') { shiftHeld = true; setSteps(); } });
     window.addEventListener('keyup', (e) => { if (e.key === 'Shift') { shiftHeld = false; setSteps(); } });
 
-    // Double-click a value to type an exact number.
     function makeEditable(output, onCommit) {
       let edit = null;
       output.addEventListener('dblclick', () => {
@@ -112,7 +185,6 @@ window.Controls = (() => {
       });
     }
 
-    // Tooltips on hover / focus.
     let tip = null;
     function showTip(text, el) {
       if (!text) return;
@@ -151,14 +223,19 @@ window.Controls = (() => {
         const input = $('#' + inputId);
         input.value = conf[key];
         $('#' + outId).textContent = Math.round(conf[key]);
+        if (refreshers[key]) refreshers[key]();
       }
       if (conf.color !== undefined) $('#c-color').value = conf.color;
       if (conf.bg !== undefined) $('#c-bg').value = conf.bg;
       if (conf.rainbow !== undefined) $('#c-rainbow').checked = conf.rainbow;
+      if (conf.grid !== undefined) $('#c-grid').checked = conf.grid;
       if (conf.reducedMotion !== undefined) $('#c-reduced').checked = conf.reducedMotion;
       if (conf.highContrast !== undefined) $('#c-contrast').checked = conf.highContrast;
       if (conf.theme !== undefined) {
         themeBtns.forEach((b) => b.classList.toggle('active', b.dataset.theme === conf.theme));
+      }
+      if (conf.color !== undefined || conf.rainbow !== undefined) {
+        updateColorPreview($('#c-color').value, $('#c-rainbow').checked);
       }
     }
 

@@ -8,6 +8,7 @@ const DEFAULTS = {
   color: '#ff5b5b',
   rainbow: false,
   bg: '#0f1115',
+  grid: false,
   reducedMotion: false,
   highContrast: false,
   theme: 'dark',
@@ -33,6 +34,7 @@ const LABELS = {
   color: 'ball color',
   bg: 'background',
   rainbow: 'rainbow',
+  grid: 'background grid',
   theme: 'theme',
   reducedMotion: 'reduced motion',
   highContrast: 'high contrast',
@@ -137,6 +139,37 @@ function escapeHtml(s) {
       document.documentElement.dataset.theme = resolved;
     }
 
+    function toggleTheme() {
+      const order = ['dark', 'light', 'auto'];
+      const next = order[(order.indexOf(state.config.theme) + 1) % order.length];
+      change('theme', next);
+    }
+
+    document.getElementById('theme-toggle').addEventListener('click', toggleTheme);
+
+    function setFavicon(color) {
+      try {
+        const c = document.createElement('canvas');
+        c.width = c.height = 32;
+        const x = c.getContext('2d');
+        x.fillStyle = color;
+        x.beginPath();
+        x.arc(16, 16, 14, 0, Math.PI * 2);
+        x.fill();
+        x.fillStyle = 'rgba(255,255,255,0.35)';
+        x.beginPath();
+        x.arc(11, 10, 4, 0, Math.PI * 2);
+        x.fill();
+        let link = document.querySelector('link[rel="icon"]');
+        if (!link) {
+          link = document.createElement('link');
+          link.rel = 'icon';
+          document.head.appendChild(link);
+        }
+        link.href = c.toDataURL('image/png');
+      } catch (e) { /* ignore */ }
+    }
+
     if (window.matchMedia) {
       const media = window.matchMedia('(prefers-color-scheme: light)');
       const onChange = () => { if (state.config.theme === 'auto') applyTheme(); };
@@ -157,6 +190,8 @@ function escapeHtml(s) {
     function applyVisuals() {
       engine.setStyle({ color: state.config.color, rainbow: state.config.rainbow });
       engine.setRadius(state.config.size);
+      scene.setGrid(!!state.config.grid);
+      setFavicon(state.config.color);
     }
 
     function applyCount() {
@@ -395,6 +430,7 @@ function escapeHtml(s) {
       { label: 'Theme: auto', keyword: 'theme', apply: (v) => change('theme', v || 'auto') },
       { label: 'Rainbow on', keyword: 'rainbow', apply: (v) => change('rainbow', true) },
       { label: 'Rainbow off', keyword: 'rainbow', apply: (v) => change('rainbow', false) },
+      { label: 'Toggle grid', keyword: 'grid', apply: () => change('grid', !state.config.grid) },
       { label: 'Toggle reduced motion', keyword: 'reduced', apply: () => change('reducedMotion', !state.config.reducedMotion) },
       { label: 'Toggle high contrast', keyword: 'contrast', apply: () => change('highContrast', !state.config.highContrast) },
     ];
@@ -481,8 +517,23 @@ function escapeHtml(s) {
     // ---- stats + main loop ----
     const statBalls = document.getElementById('stat-balls');
     const statFps = document.getElementById('stat-fps');
+    const sparkBalls = document.getElementById('spark-balls');
+    const sparkFps = document.getElementById('spark-fps');
     let frames = 0;
     let fpsTime = performance.now();
+    const ballHist = [];
+    const fpsHist = [];
+
+    function updateSpark(poly, hist) {
+      const max = Math.max(...hist);
+      const W = 40, H = 14;
+      const pts = hist.map((v, i) => {
+        const x = (i / (hist.length - 1)) * W;
+        const y = H - (max > 0 ? (v / max) : 1) * (H - 2) - 1;
+        return x.toFixed(1) + ',' + y.toFixed(1);
+      });
+      poly.setAttribute('points', pts.join(' '));
+    }
 
     function frame(now) {
       const dt = Math.min((now - (frame.last ?? now)) / 1000, 0.033);
@@ -508,8 +559,15 @@ function escapeHtml(s) {
 
       frames++;
       if (now - fpsTime >= 500) {
-        statFps.textContent = Math.round((frames * 1000) / (now - fpsTime));
+        const fps = Math.round((frames * 1000) / (now - fpsTime));
+        statFps.textContent = fps;
         statBalls.textContent = balls.length;
+        ballHist.push(balls.length);
+        fpsHist.push(fps);
+        if (ballHist.length > 20) ballHist.shift();
+        if (fpsHist.length > 20) fpsHist.shift();
+        updateSpark(sparkBalls, ballHist);
+        updateSpark(sparkFps, fpsHist);
         frames = 0;
         fpsTime = now;
       }
@@ -519,6 +577,12 @@ function escapeHtml(s) {
 
     requestAnimationFrame(frame);
     maybeOnboarding();
+
+    const loaderEl = document.getElementById('loader');
+    if (loaderEl) {
+      requestAnimationFrame(() => loaderEl.classList.add('hide'));
+      setTimeout(() => { if (loaderEl.parentNode) loaderEl.remove(); }, 400);
+    }
   } catch (err) {
     showError(err);
   }

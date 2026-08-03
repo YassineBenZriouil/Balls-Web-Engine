@@ -14,3 +14,29 @@
   cursor: crosshair;
   touch-action: none;
 }
+
+.scene canvas.grab {
+  cursor: grab;
+}
+
+.scene canvas.grabbing {
+  cursor: grabbing;
+}
+
+.scene canvas.over-ball {
+  cursor: pointer;
+}
+
+.scene .grid-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, var(--grid-line, rgba(255, 255, 255, 0.05)) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line, rgba(255, 255, 255, 0.05)) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+:root[data-theme="light"] .scene .grid-overlay {
+  --grid-line: rgba(10, 15, 25, 0.07);
+}

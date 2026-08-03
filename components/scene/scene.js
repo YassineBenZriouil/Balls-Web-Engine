@@ -22,6 +22,8 @@ window.Scene = (() => {
     resize();
     window.addEventListener('resize', resize);
 
+    const gridEl = node.querySelector('.grid-overlay');
+
     return {
       el: node,
       ctx,
@@ -30,6 +32,9 @@ window.Scene = (() => {
       clear(color) {
         ctx.fillStyle = color;
         ctx.fillRect(0, 0, w, h);
+      },
+      setGrid(on) {
+        if (gridEl) gridEl.style.display = on ? 'block' : 'none';
       },
     };
   }

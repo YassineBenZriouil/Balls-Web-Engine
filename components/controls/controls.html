@@ -7,6 +7,7 @@
 <body>
   <template id="controls-template">
     <div class="controls">
+      <div class="sheet-handle"></div>
       <h2>Controls</h2>
 
       <div class="btn-row">
@@ -15,103 +16,141 @@
         <button type="button" id="btn-hop">HOP!</button>
       </div>
 
-      <div class="field" data-tip="One-click looks for the whole scene.">
-        <span>Presets</span>
-        <div class="seg seg-4" id="preset-row">
-          <button type="button" data-preset="neon">Neon</button>
-          <button type="button" data-preset="pastel">Pastel</button>
-          <button type="button" data-preset="ocean">Ocean</button>
-          <button type="button" data-preset="fire">Fire</button>
-        </div>
+      <div class="preset-row">
+        <button type="button" data-preset="neon">Neon</button>
+        <button type="button" data-preset="pastel">Pastel</button>
+        <button type="button" data-preset="ocean">Ocean</button>
+        <button type="button" data-preset="fire">Fire</button>
       </div>
 
-      <hr>
+      <section class="section open">
+        <h3 class="section-head">
+          <span class="chev">&#9662;</span> Balls
+        </h3>
+        <div class="section-body">
+          <label class="field" data-tip="How many balls are bouncing. Use [ and ] on the keyboard to change quickly.">
+            <span class="label"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="2.4"/><circle cx="12" cy="12" r="2.4"/><circle cx="18" cy="12" r="2.4"/></svg>Ball count</span>
+            <button type="button" class="reset-val" data-key="count" title="Reset to default">&#8635;</button>
+            <output id="o-count">80</output>
+            <input type="range" id="c-count" min="1" max="300" value="80">
+          </label>
 
-      <label class="field" data-tip="How many balls are bouncing. Use [ and ] on the keyboard to change quickly.">
-        <span>Ball count</span>
-        <button type="button" class="reset-val" data-key="count" title="Reset to default">&#8635;</button>
-        <output id="o-count">80</output>
-        <input type="range" id="c-count" min="1" max="300" value="80">
-      </label>
+          <label class="field" data-tip="Radius of every ball in pixels. Double-click the number to type an exact value.">
+            <span class="label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>Ball size</span>
+            <button type="button" class="reset-val" data-key="size" title="Reset to default">&#8635;</button>
+            <output id="o-size">16</output>
+            <input type="range" id="c-size" min="4" max="60" value="16">
+          </label>
 
-      <label class="field" data-tip="Radius of every ball in pixels. Double-click the number to type an exact value.">
-        <span>Ball size</span>
-        <button type="button" class="reset-val" data-key="size" title="Reset to default">&#8635;</button>
-        <output id="o-size">16</output>
-        <input type="range" id="c-size" min="4" max="60" value="16">
-      </label>
+          <label class="field" data-tip="Fill color of the balls. (Deselect Rainbow to use this.)">
+            <span class="label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12v-1a4 4 0 0 0-4-4H6.5A2.5 2.5 0 0 1 4 8.5 8.9 8.9 0 0 1 12 3z"/><circle cx="17" cy="6.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="14" cy="4" r="1.3" fill="currentColor" stroke="none"/></svg>Ball color</span>
+            <button type="button" class="reset-val" data-key="color" title="Reset to default">&#8635;</button>
+            <span class="ball-preview" id="color-preview" title="Ball color preview"></span>
+            <input type="color" id="c-color" value="#ff5b5b">
+            <span class="swatches">
+              <button type="button" class="swatch" data-key="color" data-color="#ff5b5b" title="#ff5b5b"></button>
+              <button type="button" class="swatch" data-key="color" data-color="#38bdf8" title="#38bdf8"></button>
+              <button type="button" class="swatch" data-key="color" data-color="#22c55e" title="#22c55e"></button>
+              <button type="button" class="swatch" data-key="color" data-color="#facc15" title="#facc15"></button>
+              <button type="button" class="swatch" data-key="color" data-color="#a855f7" title="#a855f7"></button>
+              <button type="button" class="swatch" data-key="color" data-color="#ff7a1a" title="#ff7a1a"></button>
+            </span>
+          </label>
 
-      <label class="field" data-tip="Weight = how strongly gravity pulls the balls down.">
-        <span>Weight (gravity)</span>
-        <button type="button" class="reset-val" data-key="gravity" title="Reset to default">&#8635;</button>
-        <output id="o-gravity">50</output>
-        <input type="range" id="c-gravity" min="1" max="100" value="50">
-      </label>
-
-      <label class="field" data-tip="How wobbly and squishy the balls are when they bounce.">
-        <span>Jiggliness</span>
-        <button type="button" class="reset-val" data-key="jiggle" title="Reset to default">&#8635;</button>
-        <output id="o-jiggle">50</output>
-        <input type="range" id="c-jiggle" min="0" max="100" value="50">
-      </label>
-
-      <label class="field" data-tip="How high the balls rebound off the floor and each other.">
-        <span>Bounciness</span>
-        <button type="button" class="reset-val" data-key="bounce" title="Reset to default">&#8635;</button>
-        <output id="o-bounce">70</output>
-        <input type="range" id="c-bounce" min="0" max="100" value="70">
-      </label>
-
-      <label class="field" data-tip="Grip between balls. Higher stops touching balls from sliding around.">
-        <span>Friction</span>
-        <button type="button" class="reset-val" data-key="friction" title="Reset to default">&#8635;</button>
-        <output id="o-friction">20</output>
-        <input type="range" id="c-friction" min="0" max="100" value="20">
-      </label>
-
-      <hr>
-
-      <label class="field" data-tip="Fill color of the balls. (Deselect Rainbow to use this.)">
-        <span>Ball color</span>
-        <button type="button" class="reset-val" data-key="color" title="Reset to default">&#8635;</button>
-        <input type="color" id="c-color" value="#ff5b5b">
-      </label>
-
-      <label class="field check" data-tip="Give every ball its own random color.">
-        <input type="checkbox" id="c-rainbow">
-        <span>Rainbow balls</span>
-      </label>
-
-      <label class="field" data-tip="Scene background color.">
-        <span>Background</span>
-        <button type="button" class="reset-val" data-key="bg" title="Reset to default">&#8635;</button>
-        <input type="color" id="c-bg" value="#0f1115">
-      </label>
-
-      <hr>
-
-      <div class="field" data-tip="Panel theme. Auto follows your operating system.">
-        <span>Theme</span>
-        <div class="seg seg-3" id="c-theme">
-          <button type="button" data-theme="auto">Auto</button>
-          <button type="button" data-theme="light">Light</button>
-          <button type="button" data-theme="dark">Dark</button>
+          <label class="field check" data-tip="Give every ball its own random color.">
+            <span>Rainbow balls</span>
+            <input type="checkbox" id="c-rainbow">
+          </label>
         </div>
-      </div>
+      </section>
 
-      <label class="field check" data-tip="Calm the motion down for comfort and accessibility.">
-        <input type="checkbox" id="c-reduced">
-        <span>Reduced motion</span>
-      </label>
+      <section class="section open">
+        <h3 class="section-head">
+          <span class="chev">&#9662;</span> Physics
+        </h3>
+        <div class="section-body">
+          <label class="field" data-tip="Weight = how strongly gravity pulls the balls down.">
+            <span class="label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12"/><path d="M6 11l6 6 6-6"/></svg>Weight (gravity)</span>
+            <button type="button" class="reset-val" data-key="gravity" title="Reset to default">&#8635;</button>
+            <output id="o-gravity">50</output>
+            <input type="range" id="c-gravity" min="1" max="100" value="50">
+          </label>
 
-      <label class="field check" data-tip="Stronger borders and text for high contrast.">
-        <input type="checkbox" id="c-contrast">
-        <span>High contrast</span>
-      </label>
+          <label class="field" data-tip="How wobbly and squishy the balls are when they bounce.">
+            <span class="label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12c2 0 2-6 4-6s2 12 4 12 2-12 4-12 2 6 4 6 2-6 2-6"/></svg>Jiggliness</span>
+            <button type="button" class="reset-val" data-key="jiggle" title="Reset to default">&#8635;</button>
+            <output id="o-jiggle">50</output>
+            <input type="range" id="c-jiggle" min="0" max="100" value="50">
+          </label>
+
+          <label class="field" data-tip="How high the balls rebound off the floor and each other.">
+            <span class="label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 17c4 0 4-10 8-10s4 10 8 10"/></svg>Bounciness</span>
+            <button type="button" class="reset-val" data-key="bounce" title="Reset to default">&#8635;</button>
+            <output id="o-bounce">70</output>
+            <input type="range" id="c-bounce" min="0" max="100" value="70">
+          </label>
+
+          <label class="field" data-tip="Grip between balls. Higher stops touching balls from sliding around.">
+            <span class="label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5v14M19 5v14M5 8h14M5 16h14"/></svg>Friction</span>
+            <button type="button" class="reset-val" data-key="friction" title="Reset to default">&#8635;</button>
+            <output id="o-friction">20</output>
+            <input type="range" id="c-friction" min="0" max="100" value="20">
+          </label>
+        </div>
+      </section>
+
+      <section class="section open">
+        <h3 class="section-head">
+          <span class="chev">&#9662;</span> Appearance
+        </h3>
+        <div class="section-body">
+          <label class="field" data-tip="Scene background color.">
+            <span class="label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/></svg>Background</span>
+            <button type="button" class="reset-val" data-key="bg" title="Reset to default">&#8635;</button>
+            <input type="color" id="c-bg" value="#0f1115">
+            <span class="swatches">
+              <button type="button" class="swatch" data-key="bg" data-color="#0f1115" title="#0f1115"></button>
+              <button type="button" class="swatch" data-key="bg" data-color="#1a1f2b" title="#1a1f2b"></button>
+              <button type="button" class="swatch" data-key="bg" data-color="#062033" title="#062033"></button>
+              <button type="button" class="swatch" data-key="bg" data-color="#fff6f9" title="#fff6f9"></button>
+              <button type="button" class="swatch" data-key="bg" data-color="#f4f6fa" title="#f4f6fa"></button>
+            </span>
+          </label>
+
+          <label class="field check" data-tip="Draw a faint grid over the scene.">
+            <span>Show grid</span>
+            <input type="checkbox" id="c-grid">
+          </label>
+
+          <div class="field" data-tip="Panel theme. Auto follows your operating system.">
+            <span class="label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>Theme</span>
+            <div class="seg seg-3" id="c-theme">
+              <button type="button" data-theme="auto">Auto</button>
+              <button type="button" data-theme="light">Light</button>
+              <button type="button" data-theme="dark">Dark</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section open">
+        <h3 class="section-head">
+          <span class="chev">&#9662;</span> Accessibility
+        </h3>
+        <div class="section-body">
+          <label class="field check" data-tip="Calm the motion down for comfort and accessibility.">
+            <span>Reduced motion</span>
+            <input type="checkbox" id="c-reduced">
+          </label>
+
+          <label class="field check" data-tip="Stronger borders and text for high contrast.">
+            <span>High contrast</span>
+            <input type="checkbox" id="c-contrast">
+          </label>
+        </div>
+      </section>
 
       <button type="button" id="btn-copy" class="wide">Copy share link</button>
-
-      <p class="hint">Drag on the canvas to shove the balls. HOP! gives every ball a jump.</p>
     </div>
   </template>
 </body>
