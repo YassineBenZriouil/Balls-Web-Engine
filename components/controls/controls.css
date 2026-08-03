@@ -445,6 +445,17 @@
   background: var(--accent, #ff5b5b);
 }
 
+.field .seg-3 button {
+  min-width: 0;
+  padding: 6px 4px;
+}
+
+.field .seg-4 button {
+  min-width: 0;
+  padding: 6px 2px;
+  font-size: 11px;
+}
+
 /* ---------- misc ---------- */
 .controls button.wide {
   flex: none;

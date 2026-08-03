@@ -291,6 +291,22 @@ header {
   border-color: #e74c3c;
 }
 
+/* ---------- profiler ---------- */
+.profiler {
+  position: fixed;
+  left: 14px;
+  bottom: 44px;
+  z-index: 50;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+}
+
 /* ---------- overlays ---------- */
 .overlay {
   position: fixed;

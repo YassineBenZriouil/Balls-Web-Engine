@@ -12,6 +12,20 @@ const DEFAULTS = {
   reducedMotion: false,
   highContrast: false,
   theme: 'dark',
+  wind: 0,
+  turbulence: 0,
+  timeScale: 100,
+  volume: 0,
+  sound: false,
+  trails: false,
+  sticky: false,
+  split: false,
+  personality: false,
+  massVary: false,
+  ballTypeMode: 'normal',
+  clickSpawn: false,
+  grabThrow: true,
+  profiler: false,
 };
 
 const PRESETS = {
@@ -38,6 +52,20 @@ const LABELS = {
   theme: 'theme',
   reducedMotion: 'reduced motion',
   highContrast: 'high contrast',
+  wind: 'wind',
+  turbulence: 'turbulence',
+  timeScale: 'time scale',
+  volume: 'sound volume',
+  sound: 'impact sounds',
+  trails: 'motion trails',
+  sticky: 'sticky surfaces',
+  split: 'split and merge',
+  personality: 'personality',
+  massVary: 'mass variation',
+  ballTypeMode: 'ball types',
+  clickSpawn: 'click to spawn',
+  grabThrow: 'grab and throw',
+  profiler: 'profiler',
 };
 
 const RANGES = {
@@ -47,6 +75,10 @@ const RANGES = {
   jiggle: [0, 100],
   bounce: [0, 100],
   friction: [0, 100],
+  wind: [0, 100],
+  turbulence: [0, 100],
+  timeScale: [10, 200],
+  volume: [0, 100],
 };
 
 const SLIDER_KEYS = Object.keys(RANGES);
@@ -184,6 +216,16 @@ function escapeHtml(s) {
         jiggle: c.jiggle / 100,
         friction: (c.friction / 100) * 6,
         calm: c.reducedMotion ? 1 : 0,
+        wind: (c.wind / 100) * 700,
+        turbulence: (c.turbulence / 100) * 420,
+        timeScale: c.timeScale / 100,
+        sticky: !!c.sticky,
+        split: !!c.split,
+        personality: !!c.personality,
+        massVary: c.massVary ? 1.8 : 0,
+        ballTypeMode: c.ballTypeMode || 'normal',
+        trails: !!c.trails,
+        sound: c.sound ? (c.volume / 100) : 0,
       });
     }
 
@@ -268,6 +310,8 @@ function escapeHtml(s) {
 
     function reset() {
       pushHistory();
+      engine.clearWorld();
+      setTool(null);
       applyConfig({ ...DEFAULTS, count: smartCount() });
       setHint('Scene reset to defaults.');
       toast('Scene reset', 'info');
@@ -282,6 +326,63 @@ function escapeHtml(s) {
     function hop() {
       engine.hop(500 + state.config.gravity * 22);
       setHint('HOP! All balls launched.');
+    }
+
+    function slowHop() {
+      engine.slowHop(900 + state.config.gravity * 30);
+      setHint('Slow motion… then HOP!');
+    }
+
+    function layout(name) {
+      engine.layout(name);
+      setHint('Arranged balls in a ' + name + ' layout.');
+    }
+
+    function physPreset(name) {
+      const map = {
+        moon: { gravity: 8, bounce: 75, jiggle: 40, friction: 15, wind: 0, turbulence: 0 },
+        slime: { gravity: 30, bounce: 15, jiggle: 95, friction: 60, wind: 0, turbulence: 25 },
+        pinball: { gravity: 80, bounce: 95, jiggle: 50, friction: 5, wind: 0, turbulence: 5 },
+      };
+      const p = map[name];
+      if (!p) return;
+      pushHistory();
+      state.config = { ...state.config, ...p };
+      applyConfig(state.config);
+      setHint('Applied the ' + name + ' physics preset.');
+      toast(name + ' physics preset', 'ok');
+    }
+
+    function exportPng() {
+      try {
+        const canvas = scene.el.querySelector('canvas');
+        const a = document.createElement('a');
+        a.href = canvas.toDataURL('image/png');
+        a.download = 'balls-scene.png';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setHint('Exported scene as PNG.');
+        toast('PNG exported', 'ok');
+      } catch (err) {
+        toast('Could not export PNG', 'error');
+      }
+    }
+
+    function clearWorld() {
+      engine.clearWorld();
+      setTool(null);
+      setHint('Removed all drawn objects.');
+      toast('World cleared', 'info');
+    }
+
+    let activeTool = null;
+    function setTool(tool) {
+      activeTool = tool;
+      controls.setTool(tool);
+      if (tool) setHint(tool === 'trampoline' ? 'Drag to paint a bounce pad. Right-click a pad to delete.' :
+        tool === 'pocket' ? 'Drag to place a vortex (pull). Right-click to delete.' :
+        'Drag to place a block. Right-click a block to delete.');
     }
 
     function bumpCount(delta) {
@@ -322,6 +423,12 @@ function escapeHtml(s) {
       reset,
       pause: togglePause,
       hop,
+      slowHop,
+      layout,
+      physPreset,
+      tool: setTool,
+      exportPng,
+      clearWorld,
       copyLink,
     });
 
@@ -352,24 +459,79 @@ function escapeHtml(s) {
       else if (e.key === 'r' || e.key === 'R') reset();
       else if (e.key === '[') bumpCount(-10);
       else if (e.key === ']') bumpCount(10);
-      else if (e.key === 'Escape') { closePalette(); closeOnboarding(); }
+      else if (e.key === 'Escape') { closePalette(); closeOnboarding(); if (activeTool) setTool(null); }
     });
 
-    // ---- gestures: tap poke, drag fling, pinch size ----
+    // ---- gestures: tap poke, drag fling, pinch size, grab-throw, tools ----
     const pointers = new Map();
     let dragStart = null;
     let pinchDist = null;
+    let grabBall = null;
+    let grabLast = null;
+    let toolDrag = null;
+
+    function sceneXY(e) {
+      const rect = scene.el.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    }
+
+    scene.el.addEventListener('contextmenu', (e) => e.preventDefault());
 
     scene.el.addEventListener('pointerdown', (e) => {
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       try { scene.el.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-      const rect = scene.el.getBoundingClientRect();
-      engine.poke(e.clientX - rect.left, e.clientY - rect.top, 130, 160);
+      const p = sceneXY(e);
+      const rightClick = e.button === 2;
+
+      if (activeTool) {
+        if (rightClick) {
+          engine.removeWorldAt(p.x, p.y);
+          return;
+        }
+        toolDrag = { type: activeTool, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+        if (pointers.size === 1) dragStart = { x: e.clientX, y: e.clientY, id: e.pointerId };
+        return;
+      }
+
+      if (rightClick) {
+        if (engine.removeAt(p.x, p.y)) setHint('Ball removed.');
+        return;
+      }
+
+      // grab-and-throw
+      if (state.config.grabThrow) {
+        const b = engine.grab(p.x, p.y);
+        if (b) {
+          grabBall = b;
+          grabLast = { x: p.x, y: p.y, t: performance.now(), pid: e.pointerId };
+          return;
+        }
+      }
+
+      engine.poke(p.x, p.y, 130, 160);
       if (pointers.size === 1) dragStart = { x: e.clientX, y: e.clientY, id: e.pointerId };
     });
 
     scene.el.addEventListener('pointermove', (e) => {
       if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const p = sceneXY(e);
+
+      if (grabBall && e.pointerId === grabLast?.pid) {
+        const now = performance.now();
+        const dt = Math.max(1, now - grabLast.t);
+        grabBall.vx = (p.x - grabLast.x) / dt * 1000 * 0.5;
+        grabBall.vy = (p.y - grabLast.y) / dt * 1000 * 0.5;
+        engine.moveGrab(p.x, p.y);
+        grabLast = { x: p.x, y: p.y, t: now, pid: e.pointerId };
+        return;
+      }
+
+      if (toolDrag && e.pointerId === dragStart?.id) {
+        toolDrag.x1 = p.x;
+        toolDrag.y1 = p.y;
+        return;
+      }
+
       if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
@@ -385,12 +547,61 @@ function escapeHtml(s) {
     });
 
     scene.el.addEventListener('pointerup', (e) => {
+      const p = sceneXY(e);
       pointers.delete(e.pointerId);
       if (pointers.size < 2) pinchDist = null;
+
+      if (grabBall && e.pointerId === grabLast?.pid) {
+        const b = engine.releaseGrab();
+        if (b) {
+          const now = performance.now();
+          const dt = Math.max(1, now - grabLast.t);
+          b.vx = (p.x - grabLast.x) / dt * 1000;
+          b.vy = (p.y - grabLast.y) / dt * 1000;
+          setHint('Thrown!');
+        }
+        grabBall = null;
+        grabLast = null;
+        return;
+      }
+
+      if (toolDrag && e.pointerId === dragStart?.id) {
+        const x = Math.min(toolDrag.x0, toolDrag.x1);
+        const y = Math.min(toolDrag.y0, toolDrag.y1);
+        const w = Math.abs(toolDrag.x1 - toolDrag.x0);
+        const h = Math.abs(toolDrag.y1 - toolDrag.y0);
+        if (w < 4 && h < 4) {
+          // click instead of drag
+          if (activeTool === 'pocket') {
+            engine.addPocket({ x: toolDrag.x0, y: toolDrag.y0, strength: 900, radius: 90 });
+            setHint('Vortex placed.');
+          } else if (activeTool === 'obstacle') {
+            engine.addObstacle({ x: x, y: y, w: 60, h: 60 });
+            setHint('Block placed.');
+          }
+        } else {
+          if (activeTool === 'trampoline') {
+            engine.addTrampoline({ x, y, w, h, power: 1.7 });
+            setHint('Bounce pad painted.');
+          } else if (activeTool === 'pocket') {
+            engine.addPocket({ x: x + w / 2, y: y + h / 2, strength: 900, radius: Math.max(w, h) });
+            setHint('Vortex placed.');
+          } else if (activeTool === 'obstacle') {
+            engine.addObstacle({ x, y, w, h });
+            setHint('Block placed.');
+          }
+        }
+        toolDrag = null;
+        return;
+      }
+
       if (dragStart && e.pointerId === dragStart.id) {
         const dx = e.clientX - dragStart.x;
         const dy = e.clientY - dragStart.y;
-        if (Math.hypot(dx, dy) > 50) {
+        if (Math.hypot(dx, dy) < 10 && state.config.clickSpawn && !grabBall) {
+          engine.spawnAt(p.x, p.y);
+          setHint('Ball spawned.');
+        } else if (Math.hypot(dx, dy) > 50) {
           engine.fling(dx * 6, dy * 6);
           setHint('Fling! All balls shoved in the swipe direction.');
         }
@@ -404,6 +615,8 @@ function escapeHtml(s) {
       pointers.delete(e.pointerId);
       if (pointers.size < 2) pinchDist = null;
       dragStart = null;
+      if (grabBall) { engine.releaseGrab(); grabBall = null; grabLast = null; }
+      toolDrag = null;
     });
 
     // ---- command palette ----
@@ -433,6 +646,18 @@ function escapeHtml(s) {
       { label: 'Toggle grid', keyword: 'grid', apply: () => change('grid', !state.config.grid) },
       { label: 'Toggle reduced motion', keyword: 'reduced', apply: () => change('reducedMotion', !state.config.reducedMotion) },
       { label: 'Toggle high contrast', keyword: 'contrast', apply: () => change('highContrast', !state.config.highContrast) },
+      { label: 'Toggle trails', keyword: 'trails', apply: () => change('trails', !state.config.trails) },
+      { label: 'Toggle sound', keyword: 'sound', apply: () => change('sound', !state.config.sound) },
+      { label: 'Toggle sticky', keyword: 'sticky', apply: () => change('sticky', !state.config.sticky) },
+      { label: 'Toggle split & merge', keyword: 'split', apply: () => change('split', !state.config.split) },
+      { label: 'Layout: circle', keyword: 'circle', run: () => layout('circle') },
+      { label: 'Layout: grid', keyword: 'grid2', run: () => layout('grid') },
+      { label: 'Layout: pyramid', keyword: 'pyramid', run: () => layout('pyramid') },
+      { label: 'Layout: explosion', keyword: 'explosion', run: () => layout('explosion') },
+      { label: 'Physics: moon', keyword: 'moon', run: () => physPreset('moon') },
+      { label: 'Physics: slime', keyword: 'slime', run: () => physPreset('slime') },
+      { label: 'Physics: pinball', keyword: 'pinball', run: () => physPreset('pinball') },
+      { label: 'Export PNG', keyword: 'export', run: () => exportPng() },
     ];
 
     function renderPalette(q) {
@@ -535,26 +760,156 @@ function escapeHtml(s) {
       poly.setAttribute('points', pts.join(' '));
     }
 
+    // ---- audio engine ----
+    let audioCtx = null;
+    function playImpact(inten) {
+      try {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          audioCtx = new AC();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const t = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        const vol = (state.config.sound ? state.config.volume / 100 : 0) * 0.5;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(90 + inten * 140, t);
+        osc.frequency.exponentialRampToValueAtTime(50, t + 0.12);
+        gain.gain.setValueAtTime(Math.max(0.001, vol * inten), t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+        osc.connect(gain).connect(audioCtx.destination);
+        osc.start(t);
+        osc.stop(t + 0.16);
+      } catch (e) { /* ignore */ }
+    }
+
+    // ---- world rendering ----
+    function drawWorld(ctx) {
+      for (const o of engine.obstacles) {
+        ctx.fillStyle = 'rgba(90,120,150,0.35)';
+        ctx.strokeStyle = 'rgba(130,170,200,0.8)';
+        ctx.lineWidth = 2;
+        ctx.fillRect(o.x, o.y, o.w, o.h);
+        ctx.strokeRect(o.x, o.y, o.w, o.h);
+      }
+      for (const t of engine.trampolines) {
+        ctx.fillStyle = 'rgba(255,170,60,0.3)';
+        ctx.strokeStyle = 'rgba(255,190,90,0.9)';
+        ctx.lineWidth = 2;
+        ctx.fillRect(t.x, t.y, t.w, t.h);
+        ctx.strokeRect(t.x, t.y, t.w, t.h);
+      }
+      for (const p of engine.pockets) {
+        const strong = p.strength < 0;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fillStyle = strong ? 'rgba(120,80,220,0.25)' : 'rgba(60,200,255,0.25)';
+        ctx.fill();
+        ctx.strokeStyle = strong ? 'rgba(160,120,255,0.9)' : 'rgba(90,220,255,0.9)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        const r2 = p.radius * 0.35;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (toolDrag) {
+        const x = Math.min(toolDrag.x0, toolDrag.x1);
+        const y = Math.min(toolDrag.y0, toolDrag.y1);
+        const w = Math.abs(toolDrag.x1 - toolDrag.x0);
+        const h = Math.abs(toolDrag.y1 - toolDrag.y0);
+        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, Math.max(w, 4), Math.max(h, 4));
+        ctx.setLineDash([]);
+      }
+    }
+
+    function hexToRgb(hex) {
+      const m = String(hex).replace('#', '');
+      const full = m.length === 3 ? m.split('').map(c => c + c).join('') : m;
+      return [0, 2, 4].map(i => parseInt(full.slice(i, i + 2), 16));
+    }
+
+    const profilerEl = document.getElementById('profiler');
+
     function frame(now) {
       const dt = Math.min((now - (frame.last ?? now)) / 1000, 0.033);
       frame.last = now;
+      const t0 = performance.now();
 
       if (state.running) {
         engine.resize(scene.width, scene.height);
         engine.step(dt);
       }
-
-      scene.clear(state.config.bg);
+      const tPhys = performance.now() - t0;
 
       const ctx = scene.ctx;
       const balls = engine.balls;
+
+      if (state.config.trails) {
+        const rgb = hexToRgb(state.config.bg);
+        ctx.fillStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.18)`;
+        ctx.fillRect(0, 0, scene.width, scene.height);
+      } else {
+        scene.clear(state.config.bg);
+      }
+
+      drawWorld(ctx);
+
       for (let i = 0; i < balls.length; i++) {
         const b = balls[i];
         const sprite = engine.spriteFor(b);
         const sx = 1 + b.s;
         const sy = 1 - b.s;
         const d = b.r * 2;
-        ctx.drawImage(sprite, b.x - b.r * sx, b.y - b.r * sy, d * sx, d * sy);
+        if (state.config.personality) {
+          ctx.save();
+          ctx.translate(b.x, b.y);
+          ctx.rotate(b.spin);
+          ctx.drawImage(sprite, -b.r * sx, -b.r * sy, d * sx, d * sy);
+          ctx.restore();
+        } else {
+          ctx.drawImage(sprite, b.x - b.r * sx, b.y - b.r * sy, d * sx, d * sy);
+        }
+      }
+
+      // grab-and-throw velocity preview
+      if (grabBall && grabLast) {
+        const g = grabLast;
+        const vx = grabBall.vx, vy = grabBall.vy;
+        const len = Math.min(140, Math.hypot(vx, vy) * 0.15);
+        if (len > 4) {
+          const ux = vx / (Math.hypot(vx, vy) || 1);
+          const uy = vy / (Math.hypot(vx, vy) || 1);
+          ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(g.x, g.y);
+          ctx.lineTo(g.x + ux * len, g.y + uy * len);
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(255,255,255,0.9)';
+          ctx.beginPath();
+          ctx.arc(g.x + ux * len, g.y + uy * len, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // sound impacts
+      if (state.config.sound && state.running) {
+        const hits = engine.consumeImpacts();
+        for (const h of hits) playImpact(h.inten);
+      } else {
+        engine.consumeImpacts();
+      }
+
+      const tRender = performance.now() - t0;
+
+      if (state.config.profiler && profilerEl) {
+        profilerEl.textContent = 'physics ' + tPhys.toFixed(2) + ' ms · render ' + tRender.toFixed(2) + ' ms · balls ' + balls.length;
       }
 
       frames++;
