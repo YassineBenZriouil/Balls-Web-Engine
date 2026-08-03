@@ -1,0 +1,6 @@
+.ball-preview {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset -3px -4px 6px rgba(0, 0, 0, 0.35);
+}

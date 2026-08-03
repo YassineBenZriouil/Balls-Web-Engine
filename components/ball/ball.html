@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Ball — sprite component</title>
+</head>
+<body>
+  <template id="ball-template">
+    <svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+      <defs>
+        <radialGradient id="ball-gradient" cx="35%" cy="30%" r="75%">
+          <stop offset="0%" stop-color="__HIGHLIGHT__"/>
+          <stop offset="55%" stop-color="__COLOR__"/>
+          <stop offset="100%" stop-color="__SHADE__"/>
+        </radialGradient>
+      </defs>
+      <circle cx="100" cy="100" r="96" fill="url(#ball-gradient)"/>
+    </svg>
+  </template>
+</body>
+</html>

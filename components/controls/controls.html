@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Controls — panel component</title>
+</head>
+<body>
+  <template id="controls-template">
+    <div class="controls">
+      <h2>Controls</h2>
+
+      <div class="btn-row">
+        <button type="button" id="btn-reset" class="primary">Reset</button>
+        <button type="button" id="btn-pause">Pause</button>
+        <button type="button" id="btn-hop">HOP!</button>
+      </div>
+
+      <hr>
+
+      <label class="field">
+        <span>Ball count</span>
+        <output id="o-count">80</output>
+        <input type="range" id="c-count" min="1" max="300" value="80">
+      </label>
+
+      <label class="field">
+        <span>Ball size</span>
+        <output id="o-size">16</output>
+        <input type="range" id="c-size" min="4" max="60" value="16">
+      </label>
+
+      <label class="field">
+        <span>Weight (gravity)</span>
+        <output id="o-gravity">50</output>
+        <input type="range" id="c-gravity" min="1" max="100" value="50">
+      </label>
+
+      <label class="field">
+        <span>Jiggliness</span>
+        <output id="o-jiggle">50</output>
+        <input type="range" id="c-jiggle" min="0" max="100" value="50">
+      </label>
+
+      <label class="field">
+        <span>Bounciness</span>
+        <output id="o-bounce">70</output>
+        <input type="range" id="c-bounce" min="0" max="100" value="70">
+      </label>
+
+      <label class="field">
+        <span>Friction</span>
+        <output id="o-friction">20</output>
+        <input type="range" id="c-friction" min="0" max="100" value="20">
+      </label>
+
+      <hr>
+
+      <label class="field">
+        <span>Ball color</span>
+        <input type="color" id="c-color" value="#ff5b5b">
+      </label>
+
+      <label class="field check">
+        <input type="checkbox" id="c-rainbow">
+        <span>Rainbow balls</span>
+      </label>
+
+      <label class="field">
+        <span>Background</span>
+        <input type="color" id="c-bg" value="#0f1115">
+      </label>
+
+      <hr>
+
+      <p class="hint">Click or drag on the canvas to shove the balls. HOP! gives every ball a jump.</p>
+    </div>
+  </template>
+</body>
+</html>
