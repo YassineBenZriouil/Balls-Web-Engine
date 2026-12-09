@@ -2,27 +2,14 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import './main.css';
-import './components/controls/controls.css';
-import './components/scene/scene.css';
-import './components/controls/ball-preview.css';
-import './components/profiler/physics-readout.css';
+// Applies the saved theme and starts following the OS before the first render.
+import './components/theme/theme';
 
 import App from './App';
 import ErrorBoundary from './components/fatal/ErrorBoundary';
 import FatalError from './components/fatal/FatalError';
 import { createSimulation, type Simulation } from './engine/simulation';
 import { SimulationContext } from './simulation-context';
-
-function hideLoader(): void {
-  const loaderEl = document.getElementById('loader');
-  if (!loaderEl) return;
-  requestAnimationFrame(() => {
-    loaderEl.classList.add('hide');
-  });
-  setTimeout(() => {
-    loaderEl.remove();
-  }, 400);
-}
 
 const rootEl = document.getElementById('root');
 if (!rootEl) throw new Error('Missing #root element.');
@@ -35,6 +22,11 @@ try {
 } catch (err) {
   startError = err;
 }
+
+// Not in an effect cleanup (StrictMode would run it on the dev double-mount).
+import.meta.hot?.dispose(() => {
+  sim?.destroy();
+});
 
 root.render(
   <StrictMode>
@@ -49,4 +41,3 @@ root.render(
     )}
   </StrictMode>,
 );
-hideLoader();

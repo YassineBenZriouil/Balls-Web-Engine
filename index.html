@@ -2,17 +2,30 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Balls — Jumping Engine</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <title>Balls</title>
+  <meta name="description" content="Balls is a 2D bouncing-ball physics toy: tune gravity, bounce and wind, draw pads and blocks, then fling the balls around.">
+  <script>
+    // Apply the theme before first paint (YBZ Design System: .light on <html>,
+    // dark by default). Stored values: "dark" | "light" | "system".
+    (function () {
+      var h = document.documentElement, t = null;
+      try {
+        t = localStorage.getItem('theme');
+      } catch (e) {}
+      t = (t || 'dark').toLowerCase();
+      if (t === 'system' || t === 'auto') {
+        t = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      }
+      if (t === 'light') h.classList.add('light');
+      document.querySelector('meta[name="theme-color"]').setAttribute('content', t === 'light' ? '#f5f5f7' : '#000000');
+    })();
+  </script>
 </head>
 <body>
   <div id="root"></div>
-
-  <div id="loader" class="loader">
-    <div class="loader-ball"></div>
-    <p>Loading engine&hellip;</p>
-  </div>
-
   <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>

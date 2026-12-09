@@ -1,6 +1,12 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useSimulation } from '../../simulation-context';
 import type { Stats } from '../../types/ui';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import Icon from '../icons/Icon';
+import LazyBoundary from '../reactbits/LazyBoundary';
+import ThemeControl from './ThemeControl';
+
+const StatCount = lazy(() => import('../reactbits/StatCount'));
 
 const SPARK_W = 40;
 const SPARK_H = 14;
@@ -17,56 +23,76 @@ function sparkPoints(hist: readonly number[]): string {
     .join(' ');
 }
 
-function Sparkline({ id, hist }: { id: string; hist: readonly number[] }) {
+function Sparkline({ hist }: { hist: readonly number[] }) {
   return (
-    <svg className="spark" id={id} width={SPARK_W} height={SPARK_H} aria-hidden="true">
-      <polyline fill="none" stroke="currentColor" strokeWidth="1.5" points={hist.length ? sparkPoints(hist) : undefined} />
+    <svg className="text-text-ghost max-[760px]:hidden" width={SPARK_W} height={SPARK_H} aria-hidden="true">
+      <polyline
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={hist.length ? sparkPoints(hist) : undefined}
+      />
     </svg>
+  );
+}
+
+function StatValue({ value }: { value: number }) {
+  const reduced = useReducedMotion();
+  const plain = <span className="tabular-nums">{value}</span>;
+  if (reduced) return plain;
+  return (
+    <LazyBoundary fallback={plain}>
+      <Suspense fallback={plain}>
+        <StatCount value={value} />
+      </Suspense>
+    </LazyBoundary>
+  );
+}
+
+function Stat({ id, label, value, hist }: { id: string; label: string; value: number; hist: readonly number[] }) {
+  return (
+    <div className="flex items-center gap-2" id={id}>
+      <span className="text-caption text-text-muted">{label}</span>
+      <b className="min-w-[3ch] text-value font-semibold text-text-primary tabular-nums">
+        <StatValue value={value} />
+      </b>
+      <Sparkline hist={hist} />
+    </div>
   );
 }
 
 const EMPTY: Stats = { balls: 0, fps: 0, ballHist: [], fpsHist: [] };
 
-export default function Header() {
+export default function Header({ onOpenPalette }: { onOpenPalette: () => void }) {
   const sim = useSimulation();
   // Stats arrive twice a second from the render loop, not every frame.
   const [stats, setStats] = useState<Stats>(EMPTY);
   useEffect(() => sim.onStats(setStats), [sim]);
 
   return (
-    <header>
-      <div className="brand">
-        <h1>Balls</h1>
-        <p>jumping engine</p>
+    <header className="flex h-balls-topbar flex-none items-center gap-4 border-b border-balls-edge bg-surface-chrome px-5 max-[760px]:gap-2 max-[760px]:px-3">
+      <div className="mr-auto flex items-center gap-2">
+        <Icon name="ball" className="size-icon-md text-text-primary max-[760px]:hidden" />
+        <h1 className="text-title text-text-primary">Balls</h1>
       </div>
-      <div className="header-right">
-        <div id="stats" className="stats">
-          <span>
-            Balls <b id="stat-balls">{stats.balls}</b>
-            <Sparkline id="spark-balls" hist={stats.ballHist} />
-          </span>
-          <span>
-            FPS <b id="stat-fps">{stats.fps}</b>
-            <Sparkline id="spark-fps" hist={stats.fpsHist} />
-          </span>
-        </div>
-        <button
-          id="theme-toggle"
-          className="theme-toggle"
-          type="button"
-          title="Toggle light / dark theme"
-          aria-label="Toggle theme"
-          onClick={sim.toggleTheme}
-        >
-          <svg className="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <circle cx="12" cy="12" r="4" />
-            <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4" />
-          </svg>
-          <svg className="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
-            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
-          </svg>
-        </button>
+      <div className="flex items-center gap-5 max-[760px]:gap-3" aria-label="Live stats">
+        <Stat id="stat-balls" label="Balls" value={stats.balls} hist={stats.ballHist} />
+        <Stat id="stat-fps" label="FPS" value={stats.fps} hist={stats.fpsHist} />
       </div>
+      <ThemeControl />
+      <button
+        type="button"
+        className="balls-btn w-9 px-0 min-[761px]:w-auto min-[761px]:px-3"
+        title="Command palette (Ctrl+K)"
+        aria-label="Open the command palette"
+        onClick={onOpenPalette}
+      >
+        <Icon name="search" />
+        <span className="max-[760px]:hidden">Commands</span>
+        <kbd className="max-[760px]:hidden">{navigator.platform.startsWith('Mac') ? '⌘K' : 'Ctrl K'}</kbd>
+      </button>
     </header>
   );
 }

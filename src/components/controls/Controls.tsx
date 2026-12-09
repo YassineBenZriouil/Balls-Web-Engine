@@ -1,149 +1,35 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { RANGES } from '../../config/defaults';
-import { shades } from '../../engine/ball';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { DEFAULTS, RANGES } from '../../config/defaults';
 import { useSimulation, useUiState } from '../../simulation-context';
-import type { BallTypeMode, Config, PhysPresetName, PresetName, SliderKey, Theme, ToggleKey } from '../../types/config';
+import type { BallTypeMode, ColorKey, PhysPresetName, PresetName, SliderKey, ToggleKey } from '../../types/config';
 import type { LayoutName, ToolName } from '../../types/engine';
-import { ripple } from './ripple';
+import Icon, { type IconName } from '../icons/Icon';
+import ResetButton from './ResetButton';
+import Sheet from './Sheet';
 import Slider from './Slider';
 import { useTip, type TipProps } from './tip';
 import Tooltip from './Tooltip';
 
-// ---- icons ----
-const ICONS = {
-  count: (
-    <svg viewBox="0 0 24 24" fill="currentColor">
-      <circle cx="6" cy="12" r="2.4" />
-      <circle cx="12" cy="12" r="2.4" />
-      <circle cx="18" cy="12" r="2.4" />
-    </svg>
-  ),
-  size: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <circle cx="12" cy="12" r="9" />
-      <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
-    </svg>
-  ),
-  color: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <path d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12v-1a4 4 0 0 0-4-4H6.5A2.5 2.5 0 0 1 4 8.5 8.9 8.9 0 0 1 12 3z" />
-      <circle cx="17" cy="6.5" r="1.3" fill="currentColor" stroke="none" />
-      <circle cx="14" cy="4" r="1.3" fill="currentColor" stroke="none" />
-    </svg>
-  ),
-  ballTypes: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <circle cx="7" cy="6" r="2.6" />
-      <circle cx="17" cy="8" r="2.6" />
-      <circle cx="12" cy="17" r="2.6" />
-    </svg>
-  ),
-  wind: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <path d="M3 8h11a3 3 0 1 0-3-3" />
-      <path d="M3 12h13a3 3 0 1 1-3 3" />
-      <path d="M3 16h6" />
-    </svg>
-  ),
-  turbulence: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <path d="M3 12c2 0 2-6 4-6s2 12 4 12 2-12 4-12 2 6 4 6" />
-    </svg>
-  ),
-  timeScale: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
-    </svg>
-  ),
-  volume: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <path d="M11 5 6 9H3v6h3l5 4V5z" />
-      <path d="M15.5 8.5a5 5 0 0 1 0 7" />
-      <path d="M18 6a8.5 8.5 0 0 1 0 12" />
-    </svg>
-  ),
-  layout: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <circle cx="6" cy="6" r="2.4" />
-      <circle cx="18" cy="6" r="2.4" />
-      <circle cx="12" cy="12" r="2.4" />
-      <circle cx="6" cy="18" r="2.4" />
-      <circle cx="18" cy="18" r="2.4" />
-    </svg>
-  ),
-  draw: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 19l7-7 3 3-7 7-3-3z" />
-      <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
-    </svg>
-  ),
-  presets: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <path d="M12 3v18" />
-      <path d="M5 8h14l-7 6 7 6H5z" />
-    </svg>
-  ),
-  gravity: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <path d="M12 3v12" />
-      <path d="M6 11l6 6 6-6" />
-    </svg>
-  ),
-  jiggle: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <path d="M3 12c2 0 2-6 4-6s2 12 4 12 2-12 4-12 2 6 4 6 2-6 2-6" />
-    </svg>
-  ),
-  bounce: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <path d="M3 17c4 0 4-10 8-10s4 10 8 10" />
-    </svg>
-  ),
-  friction: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <path d="M5 5v14M19 5v14M5 8h14M5 16h14" />
-    </svg>
-  ),
-  bg: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <rect x="3" y="3" width="18" height="18" rx="3" />
-    </svg>
-  ),
-  theme: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 2v2M12 20v2M2 12h2M20 12h2" />
-    </svg>
-  ),
-} as const;
-
 // ---- field definitions ----
 interface SliderDef {
-  key: SliderKey;
   id: string;
   label: string;
   tip: string;
-  icon: ReactNode;
+  icon: IconName;
 }
 
 const SLIDERS: Readonly<Record<SliderKey, SliderDef>> = {
-  count: { key: 'count', id: 'count', label: 'Ball count', icon: ICONS.count, tip: 'How many balls are bouncing. Use [ and ] on the keyboard to change quickly.' },
-  size: { key: 'size', id: 'size', label: 'Ball size', icon: ICONS.size, tip: 'Radius of every ball in pixels. Double-click the number to type an exact value.' },
-  wind: { key: 'wind', id: 'wind', label: 'Wind', icon: ICONS.wind, tip: 'Horizontal wind pushing all balls.' },
-  turbulence: { key: 'turbulence', id: 'turbulence', label: 'Turbulence', icon: ICONS.turbulence, tip: 'Noise field that makes motion lively and non-uniform.' },
-  timeScale: { key: 'timeScale', id: 'timescale', label: 'Time scale', icon: ICONS.timeScale, tip: 'Slow motion to study big bounces, or speed up the chaos.' },
-  volume: { key: 'volume', id: 'volume', label: 'Volume', icon: ICONS.volume, tip: 'Sound effects from impacts (via WebAudio, no assets).' },
-  gravity: { key: 'gravity', id: 'gravity', label: 'Weight (gravity)', icon: ICONS.gravity, tip: 'Weight = how strongly gravity pulls the balls down.' },
-  jiggle: { key: 'jiggle', id: 'jiggle', label: 'Jiggliness', icon: ICONS.jiggle, tip: 'How wobbly and squishy the balls are when they bounce.' },
-  bounce: { key: 'bounce', id: 'bounce', label: 'Bounciness', icon: ICONS.bounce, tip: 'How high the balls rebound off the floor and each other.' },
-  friction: { key: 'friction', id: 'friction', label: 'Friction', icon: ICONS.friction, tip: 'Grip between balls. Higher stops touching balls from sliding around.' },
+  count: { id: 'count', label: 'Ball count', icon: 'count', tip: 'How many balls are bouncing. [ and ] change it by 10.' },
+  size: { id: 'size', label: 'Ball size', icon: 'size', tip: 'Radius of every ball in pixels. Click the number to type a value.' },
+  wind: { id: 'wind', label: 'Wind', icon: 'wind', tip: 'Horizontal wind pushing all balls.' },
+  turbulence: { id: 'turbulence', label: 'Turbulence', icon: 'turbulence', tip: 'A noise field that makes the motion lively and uneven.' },
+  timeScale: { id: 'timescale', label: 'Time scale', icon: 'timeScale', tip: 'Slow motion below 1.0, fast forward above it (0.1 to 2.0).' },
+  volume: { id: 'volume', label: 'Volume', icon: 'volume', tip: 'Loudness of the impact sounds.' },
+  gravity: { id: 'gravity', label: 'Gravity', icon: 'gravity', tip: 'How strongly gravity pulls the balls down.' },
+  jiggle: { id: 'jiggle', label: 'Jiggle', icon: 'jiggle', tip: 'How wobbly and squishy the balls are when they bounce.' },
+  bounce: { id: 'bounce', label: 'Bounce', icon: 'bounce', tip: 'How high the balls rebound off the floor and each other.' },
+  friction: { id: 'friction', label: 'Friction', icon: 'friction', tip: 'Grip between balls. Higher stops touching balls from sliding.' },
 };
-
-function formatSlider(key: SliderKey): (v: number) => string {
-  if (key === 'timeScale') return (v) => (v / 100).toFixed(1);
-  return (v) => String(Math.round(v));
-}
 
 interface CheckDef {
   key: ToggleKey;
@@ -153,23 +39,24 @@ interface CheckDef {
 }
 
 const CHECKS = {
-  rainbow: { key: 'rainbow', id: 'c-rainbow', label: 'Rainbow balls', tip: 'Give every ball its own random color.' },
-  massVary: { key: 'massVary', id: 'c-massvary', label: 'Vary mass', tip: "Randomize each ball's mass so small ones can crush big ones." },
-  personality: { key: 'personality', id: 'c-personality', label: 'Personality', tip: 'Per-ball spin and wobble so no two behave identically.' },
-  split: { key: 'split', id: 'c-split', label: 'Split & merge', tip: 'A ball hitting hard enough splits into two; gentle balls merge back.' },
+  rainbow: { key: 'rainbow', id: 'c-rainbow', label: 'Rainbow balls', tip: 'Give every ball its own random colour.' },
+  massVary: { key: 'massVary', id: 'c-massvary', label: 'Vary mass', tip: "Randomise each ball's mass so small ones can push big ones." },
+  personality: { key: 'personality', id: 'c-personality', label: 'Personality', tip: 'Per-ball spin and wobble, so no two behave the same.' },
+  split: { key: 'split', id: 'c-split', label: 'Split and merge', tip: 'A hard hit splits a ball in two; gentle touches merge them back.' },
   sound: { key: 'sound', id: 'c-sound', label: 'Impact sounds', tip: 'Soft, pitch-scaled thumps when balls hit hard.' },
-  trails: { key: 'trails', id: 'c-trails', label: 'Motion trails', tip: 'Fading trails behind fast-moving balls.' },
+  trails: { key: 'trails', id: 'c-trails', label: 'Motion trails', tip: 'Fading trails behind fast balls.' },
   sticky: { key: 'sticky', id: 'c-sticky', label: 'Sticky surfaces', tip: 'Balls that touch the floor or each other stick together.' },
-  clickSpawn: { key: 'clickSpawn', id: 'c-click', label: 'Click to spawn', tip: 'Click empty space to drop a ball, right-click a ball to delete it.' },
-  grabThrow: { key: 'grabThrow', id: 'c-grab', label: 'Grab & throw', tip: 'Grab any ball, drag it around, release to fling it.' },
-  profiler: { key: 'profiler', id: 'c-profiler', label: 'Profiler', tip: 'Show a live physics vs render timing breakdown.' },
+  clickSpawn: { key: 'clickSpawn', id: 'c-click', label: 'Click to spawn', tip: 'Click empty space to drop a ball; right-click a ball to delete it.' },
+  grabThrow: { key: 'grabThrow', id: 'c-grab', label: 'Grab and throw', tip: 'Grab a ball, drag it around and let go to fling it.' },
+  profiler: { key: 'profiler', id: 'c-profiler', label: 'Profiler', tip: 'Show live physics and render timings over the canvas.' },
   grid: { key: 'grid', id: 'c-grid', label: 'Show grid', tip: 'Draw a faint grid over the scene.' },
-  reducedMotion: { key: 'reducedMotion', id: 'c-reduced', label: 'Reduced motion', tip: 'Calm the motion down for comfort and accessibility.' },
-  highContrast: { key: 'highContrast', id: 'c-contrast', label: 'High contrast', tip: 'Stronger borders and text for high contrast.' },
+  reducedMotion: { key: 'reducedMotion', id: 'c-reduced', label: 'Reduced motion', tip: 'Calm the simulation and the interface down.' },
+  highContrast: { key: 'highContrast', id: 'c-contrast', label: 'High contrast', tip: 'Stronger edges and labels across the interface.' },
 } as const satisfies Readonly<Record<string, CheckDef>>;
 
-const BALL_SWATCHES = ['#ff5b5b', '#38bdf8', '#22c55e', '#facc15', '#a855f7', '#ff7a1a'] as const;
-const BG_SWATCHES = ['#0f1115', '#1a1f2b', '#062033', '#fff6f9', '#f4f6fa'] as const;
+// Swatches show their own colour: the canvas is the user's, so it may be any colour.
+const BALL_SWATCHES = ['#f5f5f7', '#8a8a8a', '#1d1d1f', '#ff5b5b', '#38bdf8', '#22c55e', '#facc15'] as const;
+const BG_SWATCHES = ['#0a0a0a', '#000000', '#f5f5f7', '#ffffff', '#1a1f2b', '#062033'] as const;
 
 const PRESET_BUTTONS: readonly [PresetName, string][] = [
   ['neon', 'Neon'],
@@ -178,109 +65,226 @@ const PRESET_BUTTONS: readonly [PresetName, string][] = [
   ['fire', 'Fire'],
 ];
 
-type SectionId = 'balls' | 'world' | 'tools' | 'export' | 'physics' | 'appearance' | 'a11y';
+const LAYOUTS: readonly [LayoutName, string][] = [
+  ['circle', 'Circle'],
+  ['grid', 'Grid'],
+  ['pyramid', 'Pyramid'],
+  ['explosion', 'Burst'],
+];
 
-function colorPreview(color: string, rainbow: boolean): string {
-  if (rainbow) return 'conic-gradient(#ff5b5b, #facc15, #22c55e, #38bdf8, #a855f7, #ff5b5b)';
-  const cols = shades(color);
-  return 'radial-gradient(circle at 35% 30%, ' + cols.highlight + ' 0%, ' + cols.base + ' 55%, ' + cols.shade + ' 100%)';
+const PHYS_PRESETS: readonly [PhysPresetName, string][] = [
+  ['moon', 'Moon'],
+  ['slime', 'Slime'],
+  ['pinball', 'Pinball'],
+];
+
+// ---- collapsible sections (open state survives a reload) ----
+type SectionId = 'balls' | 'physics' | 'world' | 'tools' | 'appearance' | 'export' | 'a11y';
+const SECTIONS_KEY = 'balls-sections';
+const DEFAULT_OPEN: Readonly<Record<SectionId, boolean>> = {
+  balls: true,
+  physics: true,
+  world: false,
+  tools: true,
+  appearance: false,
+  export: false,
+  a11y: false,
+};
+
+function readSections(): Record<SectionId, boolean> {
+  const out = { ...DEFAULT_OPEN };
+  try {
+    const raw = JSON.parse(localStorage.getItem(SECTIONS_KEY) ?? 'null') as unknown;
+    if (typeof raw === 'object' && raw !== null) {
+      for (const id of Object.keys(out) as SectionId[]) {
+        const v = (raw as Record<string, unknown>)[id];
+        if (typeof v === 'boolean') out[id] = v;
+      }
+    }
+  } catch {
+    /* ignore: defaults */
+  }
+  return out;
 }
 
-// ---- small building blocks ----
 interface SectionProps {
-  title: ReactNode;
+  id: SectionId;
+  title: string;
   open: boolean;
   onToggle: () => void;
   children: ReactNode;
 }
 
-function Section({ title, open, onToggle, children }: SectionProps) {
+function Section({ id, title, open, onToggle, children }: SectionProps) {
+  const bodyId = 'section-' + id;
   return (
-    <section className={open ? 'section open' : 'section'}>
-      <h3 className="section-head" onClick={onToggle}>
-        <span className="chev">&#9662;</span> {title}
+    <section className="border-t border-balls-edge" data-section={id}>
+      <h3>
+        <button
+          type="button"
+          className="flex min-h-touch-target-min w-full items-center justify-between px-5 text-label uppercase text-balls-label transition-colors duration-(--ybz-motion-duration-hover) hover:text-text-primary"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={onToggle}
+        >
+          {title}
+          <Icon
+            name="chevron"
+            className={
+              'size-icon-sm text-text-ghost transition-transform duration-(--ybz-motion-duration-tab) ' + (open ? '' : '-rotate-90')
+            }
+          />
+        </button>
       </h3>
-      <div className="section-body">{children}</div>
+      <div id={bodyId} hidden={!open} className="flex flex-col gap-2 px-5 pt-1 pb-4">
+        {children}
+      </div>
     </section>
   );
 }
 
-interface CheckFieldProps {
-  def: CheckDef;
-  config: Readonly<Config>;
-  tipProps: (text: string) => TipProps;
-  onChange: (key: ToggleKey, value: boolean) => void;
-}
-
-function CheckField({ def, config, tipProps, onChange }: CheckFieldProps) {
+function CheckField({ def, checked, tipProps, onChange }: { def: CheckDef; checked: boolean; tipProps: TipProps; onChange: (key: ToggleKey, value: boolean) => void }) {
   return (
-    <label className="field check" {...tipProps(def.tip)}>
-      <span>{def.label}</span>
+    <label className="balls-check" {...tipProps}>
       <input
         type="checkbox"
         id={def.id}
-        checked={config[def.key]}
+        className="peer sr-only"
+        checked={checked}
         onChange={(e) => {
           onChange(def.key, e.target.checked);
         }}
       />
+      <span className="balls-check-box">
+        <Icon name="check" />
+      </span>
+      {def.label}
     </label>
   );
 }
 
-interface SegOption<V extends string> {
-  value: V;
-  label: string;
-}
-
-interface SegProps<V extends string> {
-  id: string;
-  cols: 3 | 4;
-  /** Name of the data attribute the original markup carried (data-type, data-tool, …). */
-  dataAttr: string;
-  options: readonly SegOption<V>[];
-  active: V | null;
-  onPick: (v: V) => void;
-}
-
-function Seg<V extends string>({ id, cols, dataAttr, options, active, onPick }: SegProps<V>) {
+/** A mode picker (segmented control). Every option is a state, never a one-off action. */
+function Seg<V extends string>({ id, label, options, active, onPick }: { id: string; label: string; options: readonly [V, string][]; active: V | null; onPick: (v: V) => void }) {
   return (
-    <div className={'seg seg-' + String(cols)} id={id}>
-      {options.map((o) => (
+    <div className="balls-seg" id={id} role="group" aria-label={label}>
+      {options.map(([value, text]) => (
         <button
-          key={o.value}
+          key={value}
           type="button"
-          {...{ ['data-' + dataAttr]: o.value }}
-          className={o.value === active ? 'active' : undefined}
+          aria-pressed={value === active}
           onClick={() => {
-            onPick(o.value);
+            onPick(value);
           }}
         >
-          {o.label}
+          {text}
         </button>
       ))}
     </div>
   );
 }
 
-// ---- panel ----
-export default function Controls({ activeTool }: { activeTool: ToolName | null }) {
+/** A row of one-off actions (layouts, physics presets, colour presets). */
+function ActionRow<V extends string>({ label, options, onPick, cols }: { label: string; options: readonly [V, string][]; onPick: (v: V) => void; cols: 3 | 4 }) {
+  return (
+    <div className={cols === 4 ? 'grid grid-cols-4 gap-1.5' : 'grid grid-cols-3 gap-1.5'} role="group" aria-label={label}>
+      {options.map(([value, text]) => (
+        <button
+          key={value}
+          type="button"
+          className="balls-btn px-1"
+          onClick={() => {
+            onPick(value);
+          }}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function FieldLabel({ htmlFor, icon, children }: { htmlFor?: string; icon: IconName; children: ReactNode }) {
+  const inner = (
+    <>
+      <Icon name={icon} />
+      {children}
+    </>
+  );
+  return htmlFor ? (
+    <label htmlFor={htmlFor} className="balls-label mr-auto">
+      {inner}
+    </label>
+  ) : (
+    <span className="balls-label mr-auto">{inner}</span>
+  );
+}
+
+interface ColorFieldProps {
+  colorKey: ColorKey;
+  inputId: string;
+  label: string;
+  icon: IconName;
+  value: string;
+  swatches: readonly string[];
+  changed: boolean;
+  dimmed?: boolean;
+  tipProps: TipProps;
+}
+
+function ColorField({ colorKey, inputId, label, icon, value, swatches, changed, dimmed = false, tipProps }: ColorFieldProps) {
   const sim = useSimulation();
-  const { config, paused } = useUiState();
+  const current = value.toLowerCase();
+  return (
+    <div className="flex flex-col gap-2 py-1" {...tipProps}>
+      <div className="flex items-center gap-1">
+        <FieldLabel htmlFor={inputId} icon={icon}>
+          {label}
+        </FieldLabel>
+        <ResetButton
+          label={label}
+          hidden={!changed}
+          onReset={() => {
+            sim.resetOne(colorKey);
+          }}
+        />
+      </div>
+      <div className={'flex items-center gap-2 ' + (dimmed ? 'opacity-40' : '')}>
+        <input
+          type="color"
+          id={inputId}
+          className="balls-color-well"
+          value={value}
+          onChange={(e) => {
+            sim.change(colorKey, e.target.value);
+          }}
+        />
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label={label + ' swatches'}>
+          {swatches.map((c) => (
+            <button
+              key={c}
+              type="button"
+              className="balls-swatch"
+              style={{ '--swatch': c } as CSSProperties}
+              title={c}
+              aria-label={`${label} ${c}`}
+              aria-pressed={current === c}
+              onClick={() => {
+                sim.change(colorKey, c);
+              }}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---- panel ----
+export default function Controls() {
+  const sim = useSimulation();
+  const { config, paused, tool, hint, follow } = useUiState();
   const { tip, tipProps } = useTip();
-  const [collapsed, setCollapsed] = useState(false);
-  const [openSections, setOpenSections] = useState<Record<SectionId, boolean>>({
-    balls: true,
-    world: true,
-    tools: true,
-    export: true,
-    physics: true,
-    appearance: true,
-    a11y: true,
-  });
-  // Layout and physics-preset buttons stay highlighted after a click.
-  const [layout, setLayout] = useState<LayoutName | null>(null);
-  const [physPreset, setPhysPreset] = useState<PhysPresetName | null>(null);
+  const [openSections, setOpenSections] = useState(readSections);
   const [shiftHeld, setShiftHeld] = useState(false);
 
   // Shift = fine tuning for every slider.
@@ -299,18 +303,29 @@ export default function Controls({ activeTool }: { activeTool: ToolName | null }
     };
   }, []);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(SECTIONS_KEY, JSON.stringify(openSections));
+    } catch {
+      /* ignore */
+    }
+  }, [openSections]);
+
   const step = shiftHeld ? 0.2 : 1;
 
-  const sectionProps = (id: SectionId) => ({
-    open: openSections[id],
-    onToggle: () => {
-      setOpenSections((s) => ({ ...s, [id]: !s[id] }));
-    },
-  });
+  const section = (id: SectionId, title: string, children: ReactNode) => (
+    <Section
+      id={id}
+      title={title}
+      open={openSections[id]}
+      onToggle={() => {
+        setOpenSections((s) => ({ ...s, [id]: !s[id] }));
+      }}
+    >
+      {children}
+    </Section>
+  );
 
-  const onSlider = (key: SliderKey, value: number, forceHistory?: boolean): void => {
-    sim.change(key, value, forceHistory);
-  };
   const onToggle = (key: ToggleKey, value: boolean): void => {
     sim.change(key, value);
   };
@@ -328,141 +343,105 @@ export default function Controls({ activeTool }: { activeTool: ToolName | null }
         max={max}
         step={step}
         value={config[key]}
-        format={formatSlider(key)}
+        changed={config[key] !== DEFAULTS[key]}
         tipProps={tipProps(def.tip)}
-        onChange={onSlider}
+        onChange={sim.change}
         onCommit={sim.commit}
         onReset={sim.resetOne}
       />
     );
   };
 
-  const check = (def: CheckDef) => <CheckField def={def} config={config} tipProps={tipProps} onChange={onToggle} />;
+  const check = (def: CheckDef) => <CheckField def={def} checked={config[def.key]} tipProps={tipProps(def.tip)} onChange={onToggle} />;
+
+  const actions = (
+    <div className="grid grid-cols-2 gap-2">
+      <button
+        type="button"
+        id="btn-hop"
+        className="balls-btn balls-btn-primary"
+        title="Launch every ball (H)"
+        onClick={() => {
+          sim.hop();
+        }}
+      >
+        <Icon name="hop" />
+        Hop
+      </button>
+      <button
+        type="button"
+        id="btn-pause"
+        className="balls-btn"
+        title={(paused ? 'Play' : 'Pause') + ' (Space)'}
+        aria-pressed={paused}
+        onClick={() => {
+          sim.togglePause();
+        }}
+      >
+        <Icon name={paused ? 'play' : 'pause'} />
+        {paused ? 'Play' : 'Pause'}
+      </button>
+      <button
+        type="button"
+        id="btn-reset"
+        className="balls-btn"
+        title="Reset the scene (R)"
+        onClick={() => {
+          sim.reset();
+        }}
+      >
+        <Icon name="reset" />
+        Reset
+      </button>
+      <button
+        type="button"
+        id="btn-randomize"
+        className="balls-btn"
+        title="Randomize everything, drawn objects included (X)"
+        onClick={() => {
+          sim.randomize({ world: true });
+        }}
+      >
+        <Icon name="dice" />
+        Randomize
+      </button>
+    </div>
+  );
 
   return (
-    <aside id="controls-mount" className={collapsed ? 'sheet-collapsed' : undefined}>
-      <div className="controls">
-        <div
-          className="sheet-handle"
-          onClick={() => {
-            setCollapsed((c) => !c);
-          }}
-        />
-        <h2>Controls</h2>
+    <Sheet actions={actions} hint={hint.text}>
+      <div className="flex flex-col gap-2 px-5 pt-2 pb-4">
+        <span className="text-label uppercase text-balls-label">Colour presets</span>
+        <ActionRow<PresetName> label="Colour presets" cols={4} options={PRESET_BUTTONS} onPick={sim.preset} />
+      </div>
 
-        <div className="btn-row">
-          <button
-            type="button"
-            id="btn-reset"
-            className="primary"
-            onClick={(e) => {
-              ripple(e);
-              sim.reset();
-            }}
-          >
-            Reset
-          </button>
-          <button
-            type="button"
-            id="btn-pause"
-            onClick={(e) => {
-              ripple(e);
-              sim.togglePause();
-            }}
-          >
-            {paused ? 'Play' : 'Pause'}
-          </button>
-          <button
-            type="button"
-            id="btn-hop"
-            onClick={(e) => {
-              ripple(e);
-              sim.hop();
-            }}
-          >
-            HOP!
-          </button>
-        </div>
-
-        <div className="preset-row">
-          {PRESET_BUTTONS.map(([name, label]) => (
-            <button
-              key={name}
-              type="button"
-              data-preset={name}
-              onClick={() => {
-                sim.preset(name);
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <Section title="Balls" {...sectionProps('balls')}>
+      {section(
+        'balls',
+        'Balls',
+        <>
           {slider('count')}
           {slider('size')}
-
-          <label className="field" {...tipProps('Fill color of the balls. (Deselect Rainbow to use this.)')}>
-            <span className="label">
-              {ICONS.color}Ball color
-            </span>
-            <button
-              type="button"
-              className="reset-val"
-              data-key="color"
-              title="Reset to default"
-              onClick={() => {
-                sim.resetOne('color');
-              }}
-            >
-              &#8635;
-            </button>
-            <span
-              className="ball-preview"
-              id="color-preview"
-              title="Ball color preview"
-              style={{ background: colorPreview(config.color, config.rainbow) }}
-            />
-            <input
-              type="color"
-              id="c-color"
-              value={config.color}
-              onChange={(e) => {
-                sim.change('color', e.target.value);
-              }}
-            />
-            <span className="swatches">
-              {BALL_SWATCHES.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  className="swatch"
-                  data-key="color"
-                  data-color={c}
-                  title={c}
-                  onClick={() => {
-                    sim.change('color', c);
-                  }}
-                />
-              ))}
-            </span>
-          </label>
-
+          <ColorField
+            colorKey="color"
+            inputId="c-color"
+            label="Ball colour"
+            icon="color"
+            value={config.color}
+            swatches={BALL_SWATCHES}
+            changed={!follow.color}
+            dimmed={config.rainbow}
+            tipProps={tipProps(config.rainbow ? 'Turn off Rainbow balls to use one colour.' : 'Colour of every ball.')}
+          />
           {check(CHECKS.rainbow)}
-
-          <div className="field" {...tipProps('Ball behaviour mix. Mixed = even spread, Random = chaos.')}>
-            <span className="label">
-              {ICONS.ballTypes}Ball types
-            </span>
+          <div className="flex flex-col gap-2 py-1" {...tipProps('Ball behaviour mix. Mixed is an even spread, Random is chaos.')}>
+            <FieldLabel icon="ballTypes">Ball types</FieldLabel>
             <Seg<BallTypeMode>
               id="c-balltype"
-              cols={3}
-              dataAttr="type"
+              label="Ball types"
               options={[
-                { value: 'normal', label: 'Normal' },
-                { value: 'mixed', label: 'Mixed' },
-                { value: 'random', label: 'Random' },
+                ['normal', 'Normal'],
+                ['mixed', 'Mixed'],
+                ['random', 'Random'],
               ]}
               active={config.ballTypeMode}
               onPick={(v) => {
@@ -470,217 +449,151 @@ export default function Controls({ activeTool }: { activeTool: ToolName | null }
               }}
             />
           </div>
-
           {check(CHECKS.massVary)}
           {check(CHECKS.personality)}
           {check(CHECKS.split)}
-        </Section>
+        </>,
+      )}
 
-        <Section title="World" {...sectionProps('world')}>
+      {section(
+        'physics',
+        'Physics',
+        <>
+          {slider('gravity')}
+          {slider('bounce')}
+          {slider('jiggle')}
+          {slider('friction')}
+          <div className="flex flex-col gap-2 py-1" {...tipProps('Instant physics profiles: set gravity, bounce, jiggle, friction and wind at once.')}>
+            <FieldLabel icon="presets">Physics presets</FieldLabel>
+            <ActionRow<PhysPresetName> label="Physics presets" cols={3} options={PHYS_PRESETS} onPick={sim.physPreset} />
+          </div>
+        </>,
+      )}
+
+      {section(
+        'world',
+        'World',
+        <>
           {slider('wind')}
           {slider('turbulence')}
           {slider('timeScale')}
-          {slider('volume')}
-          {check(CHECKS.sound)}
           {check(CHECKS.trails)}
           {check(CHECKS.sticky)}
-        </Section>
+          {check(CHECKS.sound)}
+          {slider('volume')}
+        </>,
+      )}
 
-        <Section title="Scene tools" {...sectionProps('tools')}>
-          <div className="field" {...tipProps('Arrange all balls into a new layout.')}>
-            <span className="label">
-              {ICONS.layout}Layout
-            </span>
-            <Seg<LayoutName>
-              id="c-layout"
-              cols={4}
-              dataAttr="layout"
+      {section(
+        'tools',
+        'Scene tools',
+        <>
+          <div className="flex flex-col gap-2 py-1" {...tipProps('Pick a tool, then drag on the canvas. Right-click a shape to delete it. Esc puts the tool away.')}>
+            <FieldLabel icon="draw">Draw</FieldLabel>
+            <Seg<ToolName>
+              id="c-tool"
+              label="Draw tool"
               options={[
-                { value: 'circle', label: 'Circle' },
-                { value: 'grid', label: 'Grid' },
-                { value: 'pyramid', label: 'Pyramid' },
-                { value: 'explosion', label: 'Boom' },
+                ['trampoline', 'Bounce pad'],
+                ['pocket', 'Vortex'],
+                ['obstacle', 'Block'],
               ]}
-              active={layout}
+              active={tool}
               onPick={(v) => {
-                setLayout(v);
-                sim.layout(v);
+                sim.setTool(tool === v ? null : v);
               }}
             />
           </div>
-
-          <div className="field" {...tipProps('Pick a tool, then drag on the canvas. Right-click a shape to delete it.')}>
-            <span className="label">
-              {ICONS.draw}Draw
-            </span>
-            <Seg<ToolName>
-              id="c-tool"
-              cols={3}
-              dataAttr="tool"
-              options={[
-                { value: 'trampoline', label: 'Bounce pad' },
-                { value: 'pocket', label: 'Vortex' },
-                { value: 'obstacle', label: 'Block' },
-              ]}
-              active={activeTool}
-              onPick={sim.setTool}
-            />
+          <div className="flex flex-col gap-2 py-1" {...tipProps('Arrange all balls into a new layout.')}>
+            <FieldLabel icon="layout">Arrange</FieldLabel>
+            <ActionRow<LayoutName> label="Arrange balls" cols={4} options={LAYOUTS} onPick={sim.layout} />
           </div>
-
           <button
             type="button"
             id="btn-clearworld"
-            className="wide"
-            onClick={(e) => {
-              ripple(e);
+            className="balls-btn mt-1 w-full"
+            onClick={() => {
               sim.clearWorld();
             }}
           >
+            <Icon name="erase" />
             Clear drawn objects
           </button>
-
           {check(CHECKS.clickSpawn)}
           {check(CHECKS.grabThrow)}
-        </Section>
+        </>,
+      )}
 
-        <Section title="Export & profile" {...sectionProps('export')}>
-          <div className="field" {...tipProps('Instant physics engine profiles.')}>
-            <span className="label">
-              {ICONS.presets}Presets
-            </span>
-            <Seg<PhysPresetName>
-              id="c-physpreset"
-              cols={3}
-              dataAttr="physpreset"
-              options={[
-                { value: 'moon', label: 'Moon' },
-                { value: 'slime', label: 'Slime' },
-                { value: 'pinball', label: 'Pinball' },
-              ]}
-              active={physPreset}
-              onPick={(v) => {
-                setPhysPreset(v);
-                sim.physPreset(v);
-              }}
-            />
-          </div>
+      {section(
+        'appearance',
+        'Appearance',
+        <>
+          <ColorField
+            colorKey="bg"
+            inputId="c-bg"
+            label="Background"
+            icon="background"
+            value={config.bg}
+            swatches={BG_SWATCHES}
+            changed={!follow.bg}
+            tipProps={tipProps('Canvas background colour. Left alone, it follows the theme.')}
+          />
+          {check(CHECKS.grid)}
+        </>,
+      )}
 
-          <div className="btn-row">
+      {section(
+        'export',
+        'Export and share',
+        <>
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               id="btn-export"
-              onClick={(e) => {
-                ripple(e);
+              className="balls-btn"
+              onClick={() => {
                 sim.exportPng();
               }}
             >
+              <Icon name="image" />
               Export PNG
             </button>
             <button
               type="button"
-              id="btn-slowhop"
-              className="wide"
-              onClick={(e) => {
-                ripple(e);
-                sim.slowHop();
-              }}
-            >
-              Slow-mo HOP!
-            </button>
-          </div>
-
-          {check(CHECKS.profiler)}
-        </Section>
-
-        <Section title="Physics" {...sectionProps('physics')}>
-          {slider('gravity')}
-          {slider('jiggle')}
-          {slider('bounce')}
-          {slider('friction')}
-        </Section>
-
-        <Section title="Appearance" {...sectionProps('appearance')}>
-          <label className="field" {...tipProps('Scene background color.')}>
-            <span className="label">
-              {ICONS.bg}Background
-            </span>
-            <button
-              type="button"
-              className="reset-val"
-              data-key="bg"
-              title="Reset to default"
+              id="btn-copy"
+              className="balls-btn"
               onClick={() => {
-                sim.resetOne('bg');
+                sim.copyLink();
               }}
             >
-              &#8635;
+              <Icon name="link" />
+              Copy link
             </button>
-            <input
-              type="color"
-              id="c-bg"
-              value={config.bg}
-              onChange={(e) => {
-                sim.change('bg', e.target.value);
-              }}
-            />
-            <span className="swatches">
-              {BG_SWATCHES.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  className="swatch"
-                  data-key="bg"
-                  data-color={c}
-                  title={c}
-                  onClick={() => {
-                    sim.change('bg', c);
-                  }}
-                />
-              ))}
-            </span>
-          </label>
-
-          {check(CHECKS.grid)}
-
-          <div className="field" {...tipProps('Panel theme. Auto follows your operating system.')}>
-            <span className="label">
-              {ICONS.theme}Theme
-            </span>
-            <Seg<Theme>
-              id="c-theme"
-              cols={3}
-              dataAttr="theme"
-              options={[
-                { value: 'auto', label: 'Auto' },
-                { value: 'light', label: 'Light' },
-                { value: 'dark', label: 'Dark' },
-              ]}
-              active={config.theme}
-              onPick={(v) => {
-                sim.change('theme', v);
-              }}
-            />
           </div>
-        </Section>
+          <button
+            type="button"
+            id="btn-slowhop"
+            className="balls-btn w-full"
+            onClick={() => {
+              sim.slowHop();
+            }}
+          >
+            <Icon name="slowHop" />
+            Slow-motion hop
+          </button>
+          {check(CHECKS.profiler)}
+        </>,
+      )}
 
-        <Section title="Accessibility" {...sectionProps('a11y')}>
+      {section(
+        'a11y',
+        'Accessibility',
+        <>
           {check(CHECKS.reducedMotion)}
           {check(CHECKS.highContrast)}
-        </Section>
-
-        <button
-          type="button"
-          id="btn-copy"
-          className="wide"
-          onClick={(e) => {
-            ripple(e);
-            sim.copyLink();
-          }}
-        >
-          Copy share link
-        </button>
-      </div>
+        </>,
+      )}
       <Tooltip tip={tip} />
-    </aside>
+    </Sheet>
   );
 }

@@ -9,7 +9,13 @@ export interface TipProps {
   onBlur: FocusEventHandler<HTMLElement>;
 }
 
-/** Shared tooltip state for the panel: `tipProps(text)` wires a field to it. */
+const canHover = (): boolean => window.matchMedia('(hover: hover)').matches;
+
+/**
+ * Shared tooltip state for the panel: `tipProps(text)` wires a field to it.
+ * Shown on mouse hover and on keyboard focus; never on touch, where it would cover
+ * the control being dragged.
+ */
 export function useTip(): { tip: TipTarget | null; tipProps: (text: string) => TipProps } {
   const [tip, setTip] = useState<TipTarget | null>(null);
   const tipProps = useMemo(() => {
@@ -19,12 +25,12 @@ export function useTip(): { tip: TipTarget | null; tipProps: (text: string) => T
     return (text: string): TipProps => ({
       'data-tip': text,
       onMouseEnter: (e) => {
-        setTip({ text, el: e.currentTarget });
+        if (canHover()) setTip({ text, el: e.currentTarget });
       },
       onMouseLeave: hide,
       // React's focus/blur bubble like the native focusin/focusout.
       onFocus: (e) => {
-        setTip({ text, el: e.currentTarget });
+        if (e.target instanceof HTMLElement && e.target.matches(':focus-visible')) setTip({ text, el: e.currentTarget });
       },
       onBlur: hide,
     });

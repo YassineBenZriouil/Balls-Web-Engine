@@ -1,16 +1,20 @@
-import { DEFAULTS, LABELS, PRESET_NAMES, RANGES, SLIDER_KEYS, clamp } from '../../config/defaults';
-import { isTheme } from '../../config/storage';
+import { DEFAULTS, LABELS, PRESET_NAMES, SLIDER_KEYS } from '../../config/defaults';
 import type { Simulation } from '../../engine/simulation';
-import type { Theme } from '../../types/config';
 import type { PaletteCommand } from '../../types/ui';
+import { parseValue } from '../controls/units';
+import { parseThemeChoice, setThemeChoice, type ThemeChoice } from '../theme/theme';
 
-function themeCommand(sim: Simulation, theme: Theme): PaletteCommand {
+/** A command may answer to several keywords, space-separated; the first is the one shown. */
+const RANDOM_KEYWORDS = 'randomize random surprise shuffle dice';
+
+/** The UI theme lives in localStorage.theme (see theme.ts), not in the simulation config. */
+function themeCommand(theme: ThemeChoice): PaletteCommand {
   return {
-    label: 'Theme: ' + theme,
+    label: 'Theme: ' + (theme === 'system' ? 'auto' : theme),
     keyword: 'theme',
     // An unknown argument (e.g. "theme foo") falls back to this command's own theme.
     run: (v) => {
-      sim.change('theme', isTheme(v) ? v : theme);
+      setThemeChoice(parseThemeChoice(v) ?? theme);
     },
   };
 }
@@ -32,14 +36,14 @@ export function buildCommands(sim: Simulation): PaletteCommand[] {
     ...SLIDER_KEYS.map((key) => ({
       label: 'Set ' + LABELS[key] + ' to …',
       keyword: key,
+      // Typed in display units (time scale 0.1–2.0), like the slider readouts.
       run: (v: string) => {
-        const n = parseFloat(v.replace(/[^0-9.]/g, ''));
-        sim.change(key, Number.isFinite(n) ? clamp(n, RANGES[key][0], RANGES[key][1]) : DEFAULTS[key], true);
+        sim.change(key, parseValue(key, v) ?? DEFAULTS[key], true);
       },
     })),
-    themeCommand(sim, 'light'),
-    themeCommand(sim, 'dark'),
-    themeCommand(sim, 'auto'),
+    themeCommand('light'),
+    themeCommand('dark'),
+    themeCommand('system'),
     { label: 'Rainbow on', keyword: 'rainbow', run: () => { sim.change('rainbow', true); } },
     { label: 'Rainbow off', keyword: 'rainbow', run: () => { sim.change('rainbow', false); } },
     toggle('Toggle grid', 'grid', 'grid'),
@@ -57,6 +61,12 @@ export function buildCommands(sim: Simulation): PaletteCommand[] {
     { label: 'Physics: slime', keyword: 'slime', run: () => { sim.physPreset('slime'); } },
     { label: 'Physics: pinball', keyword: 'pinball', run: () => { sim.physPreset('pinball'); } },
     { label: 'Export PNG', keyword: 'export', run: sim.exportPng },
+    { label: 'Copy share link', keyword: 'share', run: sim.copyLink },
+    { label: 'Slow-motion hop', keyword: 'slowmo', run: sim.slowHop },
+    { label: 'Randomize everything', keyword: RANDOM_KEYWORDS, run: () => { sim.randomize({ world: true }); } },
+    { label: 'Randomize settings only', keyword: RANDOM_KEYWORDS, run: () => { sim.randomize(); } },
+    { label: 'Undo', keyword: 'undo', run: sim.undo },
+    { label: 'Redo', keyword: 'redo', run: sim.redo },
   ];
 }
 
@@ -65,7 +75,7 @@ export function buildCommands(sim: Simulation): PaletteCommand[] {
  * camelCase keyword like `timeScale` could never match otherwise.
  */
 function keywordIs(c: PaletteCommand, kw: string): boolean {
-  return c.keyword.toLowerCase() === kw;
+  return c.keyword.toLowerCase().split(' ').includes(kw);
 }
 
 /** Commands listed for a query: exact keyword hits first, else label substring matches. */

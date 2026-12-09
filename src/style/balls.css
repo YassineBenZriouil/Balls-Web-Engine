@@ -1,0 +1,560 @@
+/* Balls extension of the YBZ Design System (app prefix --balls-*).
+ * Colour tokens only alias YBZ palette slots, so both themes stay inside the system's
+ * black, white and greys. The canvas itself (balls, background, drawn objects) is the
+ * user's content and keeps whatever colours they pick. */
+
+:root {
+  /* Layout */
+  --balls-topbar-h: 56px;
+  --balls-statusbar-h: 32px;
+  --balls-panel-w: 320px;
+  /* Phone bottom sheet: the peek shows the handle, the main actions and the hint. */
+  --balls-sheet-peek: 160px;
+  --balls-sheet-half: 52dvh;
+  --balls-sheet-full: calc(100dvh - var(--balls-topbar-h) - var(--ybz-space-4));
+  /* Edges and labels: re-pointed by the High contrast setting below. */
+  --balls-edge: var(--c-border);
+  --balls-edge-control: var(--c-border-in);
+  --balls-label: var(--c-text-4);
+  /* Faint grid drawn over the canvas (the Grid setting). */
+  --balls-grid-line: var(--c-text-6);
+  color-scheme: dark;
+}
+
+:root.light {
+  --balls-grid-line: var(--c-border-in);
+  color-scheme: light;
+}
+
+/* High contrast (config.highContrast, the engine toggles body.high-contrast): every
+ * hairline steps up to a readable grey and labels go to primary text. */
+body.high-contrast {
+  --balls-edge: var(--c-text-5);
+  --balls-edge-control: var(--c-text-4);
+  --balls-label: var(--c-text-1);
+}
+
+/* The app's own Reduced motion setting (body.reduced-motion) mutes the chrome the
+ * same way the OS preference does in ybz-tokens.css. */
+body.reduced-motion {
+  --ybz-motion-duration-hover: 0ms;
+  --ybz-motion-duration-focus: 0ms;
+  --ybz-motion-duration-theme: 0ms;
+  --ybz-motion-duration-tab: 0ms;
+  --ybz-motion-duration-dialog: 0ms;
+  --ybz-motion-duration-shake: 0ms;
+  --ybz-motion-duration-layout: 0ms;
+}
+
+@theme inline {
+  --color-balls-edge: var(--balls-edge);
+  --color-balls-edge-control: var(--balls-edge-control);
+  --color-balls-label: var(--balls-label);
+  --color-balls-grid-line: var(--balls-grid-line);
+  --spacing-balls-topbar: var(--balls-topbar-h);
+  --spacing-balls-statusbar: var(--balls-statusbar-h);
+  --spacing-balls-panel: var(--balls-panel-w);
+  --spacing-balls-peek: var(--balls-sheet-peek);
+}
+
+/* ---------- Base ---------- */
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  body {
+    margin: 0;
+    font-family: var(--ybz-font-family-ui);
+    background: var(--c-bg);
+    color: var(--c-text-1);
+    font-size: var(--ybz-type-body-size);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-text-size-adjust: 100%;
+    transition:
+      background-color var(--ybz-motion-duration-theme) ease,
+      color var(--ybz-motion-duration-theme) ease;
+  }
+
+  #root {
+    height: 100dvh;
+  }
+
+  ::selection {
+    background: var(--c-selection);
+    color: var(--c-text-1);
+  }
+
+  :focus {
+    outline: none;
+  }
+
+  /* Keyboard focus everywhere: 2px ring, 2px offset. */
+  :focus-visible {
+    outline: var(--ybz-focus-width) solid var(--ybz-focus-color);
+    outline-offset: var(--ybz-focus-offset);
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: default;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--c-border-in) transparent;
+  }
+
+  kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.6em;
+    height: 1.6em;
+    padding: 0 var(--ybz-space-1);
+    border: 1px solid var(--balls-edge-control);
+    border-radius: var(--ybz-radius-chip);
+    font-family: var(--ybz-font-family-ui);
+    font-size: var(--ybz-type-label-size);
+    font-weight: var(--ybz-font-weight-medium);
+    color: var(--c-text-2);
+    line-height: 1;
+  }
+}
+
+/* Swap themes without every colour transition firing at once. */
+.theme-switching,
+.theme-switching * {
+  transition: none !important;
+}
+
+/* ---------- Components ---------- */
+
+@layer components {
+  /* Ghost button: hairline edge, muted label; primary text on hover. */
+  .balls-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ybz-space-2);
+    min-height: var(--ybz-size-touch-target-min);
+    padding: 0 var(--ybz-space-3);
+    border: 1px solid var(--balls-edge-control);
+    border-radius: var(--ybz-radius-tab);
+    background: transparent;
+    color: var(--c-text-2);
+    font-size: var(--ybz-type-button-ghost-size);
+    font-weight: var(--ybz-type-button-ghost-weight);
+    white-space: nowrap;
+    transition:
+      color var(--ybz-motion-duration-hover) ease,
+      border-color var(--ybz-motion-duration-hover) ease,
+      background-color var(--ybz-motion-duration-hover) ease;
+  }
+
+  .balls-btn:hover {
+    color: var(--c-text-1);
+    border-color: var(--c-text-1);
+  }
+
+  .balls-btn:active,
+  .balls-btn[aria-pressed='true'] {
+    background: var(--c-active);
+    color: var(--c-text-1);
+  }
+
+  .balls-btn svg {
+    width: var(--ybz-size-icon-button);
+    height: var(--ybz-size-icon-button);
+    flex: none;
+  }
+
+  /* The one primary action per context. */
+  .balls-btn-primary {
+    border-color: var(--c-btn-bg);
+    background: var(--c-btn-bg);
+    color: var(--c-btn-text);
+    font-size: var(--ybz-type-button-size);
+    font-weight: var(--ybz-type-button-weight);
+    letter-spacing: var(--ybz-tracking-ui);
+    transition: opacity var(--ybz-motion-duration-hover) ease;
+  }
+
+  .balls-btn-primary:hover {
+    color: var(--c-btn-text);
+    border-color: var(--c-btn-bg);
+    opacity: var(--ybz-state-opacity-hover);
+  }
+
+  .balls-btn-primary:active {
+    background: var(--c-btn-bg);
+    color: var(--c-btn-text);
+    opacity: var(--ybz-state-opacity-pressed);
+  }
+
+  /* Icon-only ghost button without an edge (reset, dismiss). */
+  .balls-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    flex: none;
+    border-radius: var(--ybz-radius-chip);
+    color: var(--c-text-5);
+    transition:
+      color var(--ybz-motion-duration-hover) ease,
+      background-color var(--ybz-motion-duration-hover) ease;
+  }
+
+  .balls-icon-btn:hover {
+    color: var(--c-text-1);
+    background: var(--c-hover);
+  }
+
+  .balls-icon-btn svg {
+    width: var(--ybz-size-icon-sm);
+    height: var(--ybz-size-icon-sm);
+  }
+
+  /* Segmented control: a track with one active pill per option. */
+  .balls-seg {
+    display: grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    gap: var(--ybz-space-half);
+    padding: var(--ybz-tab-track-padding);
+    border: 1px solid var(--balls-edge);
+    border-radius: var(--ybz-tab-track-radius);
+    background: var(--ybz-tab-track-bg);
+  }
+
+  .balls-seg > button,
+  .balls-seg > label {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ybz-space-1);
+    min-height: 30px;
+    padding: 0 var(--ybz-space-2);
+    border-radius: var(--ybz-tab-pill-radius);
+    color: var(--ybz-tab-text);
+    font-size: var(--ybz-tab-font-size);
+    font-weight: var(--ybz-tab-font-weight);
+    letter-spacing: var(--ybz-type-tab-tracking);
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      color var(--ybz-tab-duration) var(--ybz-tab-easing),
+      background-color var(--ybz-tab-duration) var(--ybz-tab-easing);
+  }
+
+  .balls-seg > :hover {
+    color: var(--ybz-tab-text-hover);
+  }
+
+  .balls-seg > .is-active,
+  .balls-seg > [aria-pressed='true'] {
+    background: var(--ybz-tab-pill-bg);
+    color: var(--ybz-tab-text-active);
+  }
+
+  .balls-seg > label:has(:focus-visible) {
+    outline: var(--ybz-focus-width) solid var(--ybz-focus-color);
+    outline-offset: 0;
+  }
+
+  .balls-seg svg {
+    width: var(--ybz-size-icon-sm);
+    height: var(--ybz-size-icon-sm);
+    flex: none;
+  }
+
+  /* Field label: small icon + sentence-case label. */
+  .balls-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ybz-space-2);
+    min-width: 0;
+    color: var(--balls-label);
+    font-size: var(--ybz-type-body-size);
+    font-weight: var(--ybz-font-weight-medium);
+  }
+
+  .balls-label svg {
+    width: var(--ybz-size-icon-sm);
+    height: var(--ybz-size-icon-sm);
+    flex: none;
+    color: var(--c-text-5);
+  }
+
+  /* Slider: 4px track, primary fill left of a 16px thumb (YBZ slider spec). */
+  .balls-range {
+    position: relative;
+    height: 20px;
+  }
+
+  .balls-range-track,
+  .balls-range-fill {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    height: 4px;
+    margin-top: -2px;
+    border-radius: 2px;
+    pointer-events: none;
+  }
+
+  .balls-range-track {
+    right: 0;
+    background: var(--balls-edge-control);
+  }
+
+  .balls-range-fill {
+    background: var(--c-text-1);
+  }
+
+  .balls-range input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    background: transparent;
+    appearance: none;
+    -webkit-appearance: none;
+    cursor: pointer;
+    touch-action: pan-y;
+  }
+
+  .balls-range input::-webkit-slider-runnable-track {
+    height: 20px;
+    background: transparent;
+  }
+
+  .balls-range input::-moz-range-track {
+    height: 20px;
+    background: transparent;
+  }
+
+  .balls-range input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--c-text-1);
+  }
+
+  .balls-range input::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--c-text-1);
+  }
+
+  .balls-range input:focus-visible {
+    outline: none;
+  }
+
+  .balls-range input:focus-visible::-webkit-slider-thumb {
+    outline: var(--ybz-focus-width) solid var(--ybz-focus-color);
+    outline-offset: var(--ybz-focus-offset);
+  }
+
+  .balls-range input:focus-visible::-moz-range-thumb {
+    outline: var(--ybz-focus-width) solid var(--ybz-focus-color);
+    outline-offset: var(--ybz-focus-offset);
+  }
+
+  /* Slider readout: a quiet button that turns into a number field. */
+  .balls-readout {
+    min-width: 44px;
+    height: 24px;
+    padding: 0 var(--ybz-space-1);
+    border-radius: var(--ybz-radius-chip);
+    color: var(--c-text-2);
+    font-size: var(--ybz-type-body-size);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    transition: background-color var(--ybz-motion-duration-hover) ease;
+  }
+
+  .balls-readout:hover {
+    background: var(--c-hover);
+    color: var(--c-text-1);
+  }
+
+  .balls-readout-input {
+    width: 64px;
+    height: 24px;
+    padding: 0 var(--ybz-space-1);
+    border: 1px solid var(--ybz-input-border-focus);
+    border-radius: var(--ybz-radius-chip);
+    background: var(--ybz-input-bg);
+    color: var(--ybz-input-text);
+    font-size: var(--ybz-type-body-size);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  /* Checkbox row: 16px box, muted edge, filled with the action colour when on. */
+  .balls-check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 32px;
+    color: var(--c-text-2);
+    font-size: var(--ybz-type-body-size);
+    cursor: pointer;
+  }
+
+  .balls-check-box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    flex: none;
+    border: 1px solid var(--c-text-4);
+    border-radius: var(--ybz-radius-chip);
+    background: var(--ybz-color-bg-recessed);
+    color: transparent;
+    transition:
+      border-color var(--ybz-motion-duration-hover) ease,
+      background-color var(--ybz-motion-duration-hover) ease;
+  }
+
+  .balls-check-box svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .balls-check:hover .balls-check-box {
+    border-color: var(--c-text-1);
+  }
+
+  .balls-check input:checked + .balls-check-box {
+    border-color: var(--c-btn-bg);
+    background: var(--c-btn-bg);
+    color: var(--c-btn-text);
+  }
+
+  .balls-check input:focus-visible + .balls-check-box {
+    outline: var(--ybz-focus-width) solid var(--ybz-focus-color);
+    outline-offset: var(--ybz-focus-offset);
+  }
+
+  /* Colour well and swatches: the only places the chrome shows a hue, and only the
+   * colour value itself. */
+  .balls-color-well {
+    width: 32px;
+    height: 32px;
+    flex: none;
+    padding: 2px;
+    border: 1px solid var(--balls-edge-control);
+    border-radius: var(--ybz-radius-chip);
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .balls-color-well::-webkit-color-swatch-wrapper {
+    padding: 0;
+  }
+
+  .balls-color-well::-webkit-color-swatch {
+    border: 0;
+    border-radius: 4px;
+  }
+
+  .balls-color-well::-moz-color-swatch {
+    border: 0;
+    border-radius: 4px;
+  }
+
+  .balls-swatch {
+    width: 22px;
+    height: 22px;
+    flex: none;
+    border: 1px solid var(--balls-edge-control);
+    border-radius: 50%;
+    background: var(--swatch);
+  }
+
+  .balls-swatch:hover {
+    border-color: var(--c-text-1);
+  }
+
+  .balls-swatch[aria-pressed='true'] {
+    outline: var(--ybz-focus-width) solid var(--c-text-1);
+    outline-offset: var(--ybz-focus-offset);
+  }
+
+  /* Phone bottom sheet. */
+  @media (max-width: 760px) {
+    /* Room under the canvas for the sheet (see Sheet.tsx); full covers the canvas. */
+    .balls-stage {
+      padding-bottom: var(--balls-sheet-peek);
+    }
+
+    html[data-sheet='half'] .balls-stage,
+    html[data-sheet='full'] .balls-stage {
+      padding-bottom: var(--balls-sheet-half);
+    }
+
+    .balls-sheet {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: var(--ybz-z-sheet);
+      height: var(--balls-sheet-full);
+      border-top: 1px solid var(--balls-edge);
+      border-radius: var(--ybz-radius-card-mobile) var(--ybz-radius-card-mobile) 0 0;
+      transform: translateY(calc(var(--balls-sheet-full) - var(--balls-sheet-snap)));
+      transition: transform var(--ybz-motion-duration-layout) var(--ybz-motion-easing-sheet);
+    }
+
+    .balls-sheet[data-snap='peek'] {
+      --balls-sheet-snap: var(--balls-sheet-peek);
+    }
+
+    .balls-sheet[data-snap='half'] {
+      --balls-sheet-snap: var(--balls-sheet-half);
+    }
+
+    .balls-sheet[data-snap='full'] {
+      --balls-sheet-snap: var(--balls-sheet-full);
+    }
+
+    .balls-sheet.is-dragging {
+      transition: none;
+    }
+
+    .balls-btn,
+    .balls-icon-btn {
+      min-height: var(--ybz-size-touch-target-min);
+    }
+
+    .balls-icon-btn {
+      width: var(--ybz-size-touch-target-min);
+      height: var(--ybz-size-touch-target-min);
+    }
+
+    .balls-check {
+      min-height: var(--ybz-size-touch-target);
+    }
+  }
+}

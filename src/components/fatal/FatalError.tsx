@@ -9,12 +9,12 @@ function messageOf(err: unknown): string {
 
 export default function FatalError({ error }: FatalErrorProps) {
   return (
-    <div className="fatal-error">
-      <h2>Balls failed to start</h2>
-      <p>{messageOf(error)}</p>
-      <p className="small">
-        Run <code>npm run dev</code> in the project folder and open the URL it prints.
-      </p>
+    <div className="flex h-dvh items-center justify-center p-5">
+      <div role="alert" className="w-full max-w-panel rounded-card border border-border-subtle bg-surface-card p-6">
+        <h2 className="text-heading text-text-primary">Balls could not start</h2>
+        <p className="mt-2 text-body text-error-text">{messageOf(error)}</p>
+        <p className="mt-3 text-body text-text-muted">Reload the page. If it keeps failing, try another browser: Balls needs Canvas 2D.</p>
+      </div>
     </div>
   );
 }
