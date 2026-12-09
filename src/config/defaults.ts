@@ -1,4 +1,43 @@
-import type { Config, ConfigKey, PhysPreset, PhysPresetName, Preset, PresetName, SliderKey } from '../types/config';
+import type {
+  CanvasColors,
+  ColorKey,
+  Config,
+  ConfigKey,
+  FollowTheme,
+  PhysPreset,
+  PhysPresetName,
+  Preset,
+  PresetName,
+  ResolvedTheme,
+  SliderKey,
+} from '../types/config';
+
+/**
+ * Monochrome canvas defaults per theme, taken from the YBZ Design System tokens
+ * (YBZ-Design-System/dist/css/tokens.css):
+ * - dark:  background --c-surface-1 (dark) #0a0a0a, balls --c-bg (light) #f5f5f7
+ * - light: background --c-bg (light) #f5f5f7, balls --c-text-1 (light) #1d1d1f
+ * A colour key that "follows the theme" takes its value from here.
+ */
+export const THEME_CANVAS: Readonly<Record<ResolvedTheme, Readonly<CanvasColors>>> = {
+  dark: { color: '#f5f5f7', bg: '#0a0a0a' },
+  light: { color: '#1d1d1f', bg: '#f5f5f7' },
+};
+
+/** The pre-monochrome defaults. Old saves wrote the whole config, so these values mean "never chosen". */
+export const LEGACY_CANVAS: Readonly<CanvasColors> = { color: '#ff5b5b', bg: '#0f1115' };
+
+export const COLOR_KEYS: readonly ColorKey[] = ['color', 'bg'];
+
+/** Both colour keys follow the theme (the default state). */
+export const FOLLOW_ALL: Readonly<FollowTheme> = { color: true, bg: true };
+
+/** Writes the theme's colours into every followed key. Explicit (user-picked) colours are kept. */
+export function withThemeColors(config: Config, follow: FollowTheme, theme: ResolvedTheme): Config {
+  const out = { ...config };
+  for (const k of COLOR_KEYS) if (follow[k]) out[k] = THEME_CANVAS[theme][k];
+  return out;
+}
 
 export const DEFAULTS: Readonly<Config> = {
   count: 80,
@@ -7,9 +46,10 @@ export const DEFAULTS: Readonly<Config> = {
   jiggle: 50,
   bounce: 70,
   friction: 20,
-  color: '#ff5b5b',
+  // Monochrome, dark theme; follows the theme until the user picks a colour (see THEME_CANVAS).
+  color: THEME_CANVAS.dark.color,
   rainbow: false,
-  bg: '#0f1115',
+  bg: THEME_CANVAS.dark.bg,
   grid: false,
   reducedMotion: false,
   highContrast: false,

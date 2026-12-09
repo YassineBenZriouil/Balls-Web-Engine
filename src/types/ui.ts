@@ -1,4 +1,4 @@
-import type { Config } from './config';
+import type { Config, FollowTheme, ResolvedTheme } from './config';
 import type { ToolName } from './engine';
 
 export type ToastType = 'info' | 'ok' | 'error';
@@ -22,6 +22,14 @@ export interface UiState {
   tool: ToolName | null;
   hint: Hint;
   toasts: readonly Toast[];
+  /** Canvas theme last given to `setTheme` (seeded from the `light` class on <html>). */
+  theme: ResolvedTheme;
+  /** Per colour key: true while it follows the theme's monochrome default. */
+  follow: Readonly<FollowTheme>;
+  /** OS `prefers-reduced-motion: reduce`. */
+  systemReducedMotion: boolean;
+  /** What the engine applies: `config.reducedMotion || systemReducedMotion`. */
+  reducedMotion: boolean;
 }
 
 export interface Stats {

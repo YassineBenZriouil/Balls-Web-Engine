@@ -1,5 +1,5 @@
-import type { BallTypeMode, Config, Theme } from '../types/config';
-import { DEFAULTS, RANGES, clamp, isSliderKey } from './defaults';
+import type { BallTypeMode, Config, FollowTheme, Theme } from '../types/config';
+import { DEFAULTS, LEGACY_CANVAS, RANGES, clamp, isSliderKey } from './defaults';
 
 export const STORAGE_KEY = 'balls-config';
 export const ONBOARD_KEY = 'balls-onboard';
@@ -7,6 +7,8 @@ export const ONBOARD_KEY = 'balls-onboard';
 const THEMES: readonly Theme[] = ['auto', 'light', 'dark'];
 const BALL_TYPE_MODES: readonly BallTypeMode[] = ['normal', 'mixed', 'random'];
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+/** A share hash longer than this is ignored (a full config is ~600 characters). */
+const MAX_HASH_LENGTH = 4096;
 
 export function isTheme(v: unknown): v is Theme {
   return typeof v === 'string' && (THEMES as readonly string[]).includes(v);
@@ -76,33 +78,81 @@ function readStored(): string | null {
   }
 }
 
-/** Initial config source: URL hash `#cfg=` first, then localStorage. */
-export function loadSavedConfig(): Partial<Config> | null {
-  const hashMatch = /cfg=([^&]*)/.exec(location.hash);
-  if (hashMatch?.[1] !== undefined) {
-    const parsed = parseJson(decodeHashValue(hashMatch[1]));
-    if (isRecord(parsed)) return sanitizeConfig(parsed);
-  }
-  const parsed = parseJson(readStored());
-  if (isRecord(parsed)) return sanitizeConfig(parsed);
-  return null;
+export interface SavedConfig {
+  /** Validated keys only; missing keys fall back to the defaults. */
+  config: Partial<Config>;
+  /** Which colour keys follow the theme (absent, or a legacy default value). */
+  follow: FollowTheme;
+  /** True when the config came from a `#cfg=` share link rather than localStorage. */
+  fromHash: boolean;
 }
 
-export function saveConfig(config: Config): void {
+/** Splits out the colour keys that should follow the theme. Mutates and returns `config`. */
+function extractFollow(config: Partial<Config>): FollowTheme {
+  // Old saves stored the old defaults verbatim: those were never chosen by the user.
+  const follow: FollowTheme = {
+    color: config.color === undefined || config.color.toLowerCase() === LEGACY_CANVAS.color,
+    bg: config.bg === undefined || config.bg.toLowerCase() === LEGACY_CANVAS.bg,
+  };
+  if (follow.color) delete config.color;
+  if (follow.bg) delete config.bg;
+  return follow;
+}
+
+/** Parses a `#cfg=` hash (the current one by default). Returns null when there is none or it is invalid. */
+export function readHashConfig(hash: string = location.hash): SavedConfig | null {
+  if (hash.length > MAX_HASH_LENGTH) return null;
+  const hashMatch = /cfg=([^&]*)/.exec(hash);
+  if (hashMatch?.[1] === undefined) return null;
+  const parsed = parseJson(decodeHashValue(hashMatch[1]));
+  if (!isRecord(parsed)) return null;
+  const config = sanitizeConfig(parsed);
+  return { config, follow: extractFollow(config), fromHash: true };
+}
+
+/** Initial config source: URL hash `#cfg=` first, then localStorage. */
+export function loadSaved(): SavedConfig | null {
+  const fromHash = readHashConfig();
+  if (fromHash) return fromHash;
+  const parsed = parseJson(readStored());
+  if (!isRecord(parsed)) return null;
+  const config = sanitizeConfig(parsed);
+  return { config, follow: extractFollow(config), fromHash: false };
+}
+
+/** Legacy shape of `loadSaved` (config only, without the follow-theme flags). */
+export function loadSavedConfig(): Partial<Config> | null {
+  return loadSaved()?.config ?? null;
+}
+
+/** The persisted/shared form: colour keys that follow the theme are left out. */
+function serialize(config: Config, follow?: FollowTheme): string {
+  const out: Partial<Config> = { ...config };
+  if (follow?.color) delete out.color;
+  if (follow?.bg) delete out.bg;
+  return JSON.stringify(out);
+}
+
+/**
+ * Writes the config to localStorage. The URL is no longer rewritten on every
+ * change; if the page was opened from a share link, its `#cfg=` hash is dropped
+ * once the visitor changes something, so a reload shows their own config.
+ */
+export function saveConfig(config: Config, follow?: FollowTheme): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+    localStorage.setItem(STORAGE_KEY, serialize(config, follow));
   } catch {
     /* storage full or blocked */
   }
   try {
-    history.replaceState(null, '', '#cfg=' + encodeURIComponent(JSON.stringify(config)));
+    if (location.hash.includes('cfg=')) history.replaceState(history.state, '', location.pathname + location.search);
   } catch {
     /* ignore */
   }
 }
 
-export function shareUrl(config: Config): string {
-  return location.origin + location.pathname + '#cfg=' + encodeURIComponent(JSON.stringify(config));
+export function shareUrl(config: Config, follow?: FollowTheme): string {
+  return location.origin + location.pathname + '#cfg=' + encodeURIComponent(serialize(config, follow));
 }
 
 export function hasSeenOnboarding(): boolean {

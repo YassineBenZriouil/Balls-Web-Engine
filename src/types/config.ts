@@ -2,8 +2,19 @@
 
 import type { BallTypeMode } from './engine';
 
+/**
+ * Legacy persisted theme. The UI now owns the theme (localStorage.theme + the
+ * `light` class on <html>) and tells the simulation via `setTheme`; this value is
+ * still read from old saves but nothing depends on it once `setTheme` is called.
+ */
 export type Theme = 'auto' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
+
+/** The two canvas colour keys that can follow the theme. */
+export type ColorKey = 'color' | 'bg';
+export type CanvasColors = Record<ColorKey, string>;
+/** `true` = the key follows the theme's monochrome default; `false` = the user picked it. */
+export type FollowTheme = Record<ColorKey, boolean>;
 
 export interface Config {
   count: number;
@@ -18,6 +29,7 @@ export interface Config {
   grid: boolean;
   reducedMotion: boolean;
   highContrast: boolean;
+  /** Legacy: kept readable for old saves; see `Theme`. */
   theme: Theme;
   wind: number;
   turbulence: number;

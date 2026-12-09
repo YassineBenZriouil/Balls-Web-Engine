@@ -4,9 +4,20 @@
  * a `UiState` snapshot through `subscribe`/`getState` and calls the actions.
  * Per-frame data (stats, profiler text) never goes through React state.
  */
-import { DEFAULTS, LABELS, PHYS_PRESETS, PRESETS, RANGES, clamp, isSliderKey, lerp } from '../config/defaults';
-import { loadSavedConfig, saveConfig, shareUrl } from '../config/storage';
-import type { Config, ConfigKey, PhysPresetName, PresetName, ResolvedTheme, Theme } from '../types/config';
+import {
+  DEFAULTS,
+  FOLLOW_ALL,
+  LABELS,
+  PHYS_PRESETS,
+  PRESETS,
+  RANGES,
+  clamp,
+  isSliderKey,
+  lerp,
+  withThemeColors,
+} from '../config/defaults';
+import { loadSaved, readHashConfig, saveConfig, shareUrl } from '../config/storage';
+import type { Config, ConfigKey, FollowTheme, PhysPresetName, PresetName, ResolvedTheme, Theme } from '../types/config';
 import type { Ball, LayoutName, ToolName } from '../types/engine';
 import type { Stats, ToastType, UiState } from '../types/ui';
 import { createImpactAudio } from './audio';
@@ -23,6 +34,17 @@ const TOOL_HINTS: Readonly<Record<ToolName, string>> = {
   pocket: 'Drag to place a vortex (pull). Right-click to delete.',
   obstacle: 'Drag to place a block. Right-click a block to delete.',
 };
+/** Most impact sounds started per frame (hundreds of balls can collide in one frame). */
+const MAX_VOICES_PER_FRAME = 4;
+/** Most toasts kept at once; older ones are dropped. */
+const MAX_TOASTS = 5;
+/** Longest frame step in seconds (a hidden tab or a long task must not explode the physics). */
+const MAX_DT = 0.033;
+
+interface HistoryEntry {
+  config: Config;
+  follow: FollowTheme;
+}
 
 export interface Simulation {
   getState: () => UiState;
@@ -51,7 +73,22 @@ export interface Simulation {
   bumpCount: (delta: number) => void;
   undo: () => void;
   redo: () => void;
+  /** Legacy: the UI owns the theme now and should call `setTheme`. This only cycles the old `config.theme`. */
   toggleTheme: () => void;
+  /**
+   * Tells the canvas which theme the chrome is in. Colour keys that follow the
+   * theme (see `UiState.follow`) switch to that theme's monochrome default;
+   * user-picked colours are kept. Not recorded in undo history, not persisted.
+   * After the first call the simulation stops writing `data-theme` on <html>.
+   */
+  setTheme: (theme: ResolvedTheme) => void;
+  /**
+   * Tears down the canvas loop and every global listener, flushes a pending save
+   * and closes audio. Idempotent; `attach` can be called again afterwards.
+   * Don't call it from a component effect cleanup (StrictMode runs those on the
+   * dev double-mount); the `attach` teardown already covers unmount.
+   */
+  destroy: () => void;
   setHint: (text: string) => void;
   toast: (msg: string, type?: ToastType) => void;
   dismissToast: (id: number) => void;
@@ -72,22 +109,35 @@ export function createSimulation(): Simulation {
   const engine = createPhysics();
   const audio = createImpactAudio();
 
-  const saved = loadSavedConfig();
+  const saved = loadSaved();
+  const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const initialConfig: Config = { ...DEFAULTS, ...(saved?.config ?? { count: smartCount() }) };
+  /** False until the UI calls `setTheme`; until then the legacy `config.theme` drives the page. */
+  let themeOwnedByUi = false;
+  let canvasTheme: ResolvedTheme = legacyCanvasTheme(initialConfig);
   let ui: UiState = {
-    config: { ...DEFAULTS, ...(saved ?? { count: smartCount() }) },
+    config: initialConfig,
     paused: false,
     tool: null,
     hint: { text: INITIAL_HINT, seq: 0 },
     toasts: [],
+    theme: canvasTheme,
+    follow: saved?.follow ?? FOLLOW_ALL,
+    systemReducedMotion: reducedMotionQuery.matches,
+    reducedMotion: initialConfig.reducedMotion || reducedMotionQuery.matches,
   };
+  /** Last config pushed into the engine, to apply only what changed. */
+  let applied: Config | null = null;
   const listeners = new Set<() => void>();
   const statsListeners = new Set<(s: Stats) => void>();
   let profilerSink: HTMLElement | null = null;
 
   const activeKeys = new Set<ConfigKey>();
-  const undoStack: Config[] = [];
-  const redoStack: Config[] = [];
+  const undoStack: HistoryEntry[] = [];
+  const redoStack: HistoryEntry[] = [];
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let savePending = false;
+  let detach: (() => void) | null = null;
   let toastSeq = 0;
 
   let scene: SceneSurface | null = null;
@@ -99,35 +149,40 @@ export function createSimulation(): Simulation {
 
   // ---- helpers ----
   function toast(msg: string, type: ToastType = 'info'): void {
-    update({ toasts: [...ui.toasts, { id: ++toastSeq, msg, type }] });
+    update({ toasts: [...ui.toasts, { id: ++toastSeq, msg, type }].slice(-MAX_TOASTS) });
   }
 
   function setHint(text: string): void {
     update({ hint: { text, seq: ui.hint.seq + 1 } });
   }
 
+  /** Debounced: a slider drag writes storage once, 250 ms after it settles. */
   function persist(): void {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      saveConfig(ui.config);
-    }, 250);
+    savePending = true;
+    saveTimer = setTimeout(flushSave, 250);
   }
 
-  function applyTheme(config: Config): void {
-    document.documentElement.dataset.theme = resolveTheme(config.theme);
+  function flushSave(): void {
+    clearTimeout(saveTimer);
+    if (!savePending) return;
+    savePending = false;
+    saveConfig(ui.config, ui.follow);
   }
 
-  window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
-    if (ui.config.theme === 'auto') applyTheme(ui.config);
-  });
+  /** Canvas theme before the UI takes over: the `light` class if present, else the legacy config.theme. */
+  function legacyCanvasTheme(config: Config): ResolvedTheme {
+    if (document.documentElement.classList.contains('light')) return 'light';
+    return resolveTheme(config.theme);
+  }
 
-  function applyPhysics(c: Config): void {
+  function applyPhysics(c: Config, reducedMotion: boolean): void {
     engine.setParams({
       gravity: lerp(300, 2800, c.gravity / 100),
       bounce: (c.bounce / 100) * 0.96,
       jiggle: c.jiggle / 100,
       friction: (c.friction / 100) * 6,
-      calm: c.reducedMotion ? 1 : 0,
+      calm: reducedMotion ? 1 : 0,
       wind: (c.wind / 100) * 700,
       turbulence: (c.turbulence / 100) * 420,
       timeScale: c.timeScale / 100,
@@ -141,29 +196,43 @@ export function createSimulation(): Simulation {
     });
   }
 
-  function applyVisuals(c: Config): void {
-    engine.setStyle({ color: c.color, rainbow: c.rainbow });
-    engine.setRadius(c.size);
-    setFavicon(c.color);
+  /** Pushes only what changed into the engine (re-styling re-rolls rainbow hues, setCount drops spawned balls). */
+  function applyVisuals(c: Config, prev: Config | null): void {
+    if (prev?.color !== c.color || prev.rainbow !== c.rainbow) engine.setStyle({ color: c.color, rainbow: c.rainbow });
+    if (prev?.size !== c.size) engine.setRadius(c.size);
+    if (prev?.color !== c.color) setFavicon(c.color);
   }
 
-  /** Reapplies the whole config to the engine and page, then persists it. */
-  function applyConfig(conf: Config): void {
-    const config = { ...conf };
-    applyPhysics(config);
-    applyVisuals(config);
+  /**
+   * Applies a config to the engine and page. Colour keys that follow the theme
+   * are filled from the current canvas theme. Persists unless `save` is false.
+   */
+  function applyConfig(conf: Config, follow: FollowTheme = ui.follow, save = true): void {
+    if (!themeOwnedByUi) canvasTheme = legacyCanvasTheme(conf);
+    const config = withThemeColors(conf, follow, canvasTheme);
+    const reducedMotion = config.reducedMotion || ui.systemReducedMotion;
+    const prev = applied;
+    applyPhysics(config, reducedMotion);
+    applyVisuals(config, prev);
     // Ball count waits for the canvas so spawn positions use its real size.
-    if (scene) engine.setCount(config.count);
-    applyTheme(config);
-    document.body.classList.toggle('reduced-motion', config.reducedMotion);
+    if (scene && prev?.count !== config.count) engine.setCount(config.count);
+    applied = config;
+    // Turning sound on happens inside a click/key handler, so the AudioContext may start here.
+    // The initial apply (prev null) is skipped: a saved `sound: true` waits for the first gesture.
+    if (prev && config.sound && !prev.sound) audio.unlock();
+    if (!themeOwnedByUi) document.documentElement.dataset.theme = resolveTheme(config.theme);
+    document.body.classList.toggle('reduced-motion', reducedMotion);
     document.body.classList.toggle('high-contrast', config.highContrast);
-    update({ config });
-    persist();
+    update({ config, follow: { ...follow }, theme: canvasTheme, reducedMotion });
+    if (save) persist();
   }
 
   // ---- history ----
+  function snapshot(): HistoryEntry {
+    return { config: { ...ui.config }, follow: { ...ui.follow } };
+  }
   function pushHistory(): void {
-    undoStack.push({ ...ui.config });
+    undoStack.push(snapshot());
     if (undoStack.length > 50) undoStack.shift();
     redoStack.length = 0;
   }
@@ -173,8 +242,8 @@ export function createSimulation(): Simulation {
       setHint('Nothing to undo.');
       return;
     }
-    redoStack.push({ ...ui.config });
-    applyConfig(prev);
+    redoStack.push(snapshot());
+    applyConfig(prev.config, prev.follow);
     setHint('Undid last change.');
   }
   function redo(): void {
@@ -183,8 +252,8 @@ export function createSimulation(): Simulation {
       setHint('Nothing to redo.');
       return;
     }
-    undoStack.push({ ...ui.config });
-    applyConfig(next);
+    undoStack.push(snapshot());
+    applyConfig(next.config, next.follow);
     setHint('Redid last change.');
   }
 
@@ -195,7 +264,9 @@ export function createSimulation(): Simulation {
       pushHistory();
       if (isSlider && !forceHistory) activeKeys.add(key);
     }
-    applyConfig({ ...ui.config, [key]: value });
+    // Picking a colour pins it: it no longer follows the theme.
+    const follow = key === 'color' || key === 'bg' ? { ...ui.follow, [key]: false } : ui.follow;
+    applyConfig({ ...ui.config, [key]: value }, follow);
     setHint('Adjusted ' + LABELS[key] + '.');
   }
 
@@ -206,7 +277,9 @@ export function createSimulation(): Simulation {
 
   function resetOne(key: ConfigKey): void {
     pushHistory();
-    applyConfig({ ...ui.config, [key]: DEFAULTS[key] });
+    // Resetting a colour returns it to following the theme.
+    const follow = key === 'color' || key === 'bg' ? { ...ui.follow, [key]: true } : ui.follow;
+    applyConfig({ ...ui.config, [key]: DEFAULTS[key] }, follow);
     setHint('Reset ' + LABELS[key] + ' to default.');
     toast('Reset ' + LABELS[key], 'info');
   }
@@ -215,7 +288,11 @@ export function createSimulation(): Simulation {
     const p = PRESETS[name];
     pushHistory();
     const c = ui.config;
-    applyConfig({ ...DEFAULTS, ...p, theme: c.theme, reducedMotion: c.reducedMotion, highContrast: c.highContrast });
+    // Presets keep their own colours; a key a preset leaves out follows the theme.
+    applyConfig(
+      { ...DEFAULTS, ...p, theme: c.theme, reducedMotion: c.reducedMotion, highContrast: c.highContrast },
+      { color: p.color === undefined, bg: p.bg === undefined },
+    );
     setHint('Applied the ' + name + ' preset.');
     toast(name + ' preset applied', 'ok');
   }
@@ -236,7 +313,7 @@ export function createSimulation(): Simulation {
     pushHistory();
     engine.clearWorld();
     setTool(null);
-    applyConfig({ ...DEFAULTS, count: smartCount() });
+    applyConfig({ ...DEFAULTS, count: smartCount() }, FOLLOW_ALL);
     setHint('Scene reset to defaults.');
     toast('Scene reset', 'info');
   }
@@ -291,7 +368,7 @@ export function createSimulation(): Simulation {
   }
 
   function copyLink(): void {
-    const url = shareUrl(ui.config);
+    const url = shareUrl(ui.config, ui.follow);
     const done = (): void => {
       setHint('Share link copied to clipboard.');
       toast('Share link copied', 'ok');
@@ -324,12 +401,65 @@ export function createSimulation(): Simulation {
     change('theme', next);
   }
 
+  function setTheme(theme: ResolvedTheme): void {
+    const t: ResolvedTheme = theme === 'light' ? 'light' : 'dark';
+    const first = !themeOwnedByUi;
+    themeOwnedByUi = true;
+    if (!first && t === canvasTheme) return;
+    canvasTheme = t;
+    applyConfig(ui.config, ui.follow, false);
+  }
+
+  /** Listeners on window/document/media queries; bound while attached. Returns the unbinder. */
+  function bindGlobals(): () => void {
+    const unlockAudio = (): void => {
+      if (ui.config.sound) audio.unlock();
+    };
+    const onReducedMotion = (): void => {
+      ui = { ...ui, systemReducedMotion: reducedMotionQuery.matches };
+      applyConfig(ui.config, ui.follow, false);
+    };
+    const colorSchemeQuery = window.matchMedia('(prefers-color-scheme: light)');
+    const onColorScheme = (): void => {
+      if (!themeOwnedByUi && ui.config.theme === 'auto') applyConfig(ui.config, ui.follow, false);
+    };
+    const onHashChange = (): void => {
+      const shared = readHashConfig();
+      if (!shared) return;
+      pushHistory();
+      const c = ui.config;
+      // Not persisted: the visitor's own save stays until they change something.
+      applyConfig(
+        { ...DEFAULTS, ...shared.config, theme: c.theme, reducedMotion: c.reducedMotion, highContrast: c.highContrast },
+        shared.follow,
+        false,
+      );
+      toast('Shared scene loaded', 'ok');
+    };
+    window.addEventListener('pointerdown', unlockAudio, true);
+    window.addEventListener('keydown', unlockAudio, true);
+    window.addEventListener('pagehide', flushSave);
+    window.addEventListener('hashchange', onHashChange);
+    reducedMotionQuery.addEventListener('change', onReducedMotion);
+    colorSchemeQuery.addEventListener('change', onColorScheme);
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio, true);
+      window.removeEventListener('keydown', unlockAudio, true);
+      window.removeEventListener('pagehide', flushSave);
+      window.removeEventListener('hashchange', onHashChange);
+      reducedMotionQuery.removeEventListener('change', onReducedMotion);
+      colorSchemeQuery.removeEventListener('change', onColorScheme);
+    };
+  }
+
   // ---- canvas, gestures and loop ----
   function attach(el: HTMLElement, canvas: HTMLCanvasElement): () => void {
+    detach?.();
     const surface = createScene(el, canvas);
     scene = surface;
     engine.resize(surface.width, surface.height);
     engine.setCount(ui.config.count);
+    const unbindGlobals = bindGlobals();
 
     // gestures: tap poke, drag fling, pinch size, grab-throw, tools
     const pointers = new Map<number, { x: number; y: number }>();
@@ -519,7 +649,8 @@ export function createSimulation(): Simulation {
     let raf = 0;
 
     function frame(now: number): void {
-      const dt = Math.min((now - (last ?? now)) / 1000, 0.033);
+      const raw = (now - (last ?? now)) / 1000;
+      const dt = Number.isFinite(raw) && raw > 0 ? Math.min(raw, MAX_DT) : 0;
       last = now;
       const t0 = performance.now();
       const { config, paused } = ui;
@@ -538,8 +669,9 @@ export function createSimulation(): Simulation {
 
       // sound impacts
       const hits = engine.consumeImpacts();
-      if (config.sound && !paused) {
-        for (const h of hits) audio.play(h.inten, config.volume / 100);
+      if (config.sound && !paused && hits.length) {
+        const voices = hits.length > MAX_VOICES_PER_FRAME ? [...hits].sort((a, b) => b.inten - a.inten).slice(0, MAX_VOICES_PER_FRAME) : hits;
+        for (const h of voices) audio.play(h.inten, config.volume / 100);
       }
 
       const tRender = performance.now() - t0;
@@ -566,10 +698,36 @@ export function createSimulation(): Simulation {
       raf = requestAnimationFrame(frame);
     }
 
-    raf = requestAnimationFrame(frame);
-
-    return () => {
+    // Stop the loop while the tab is hidden; restart with a fresh clock (dt 0 on the first frame back).
+    function start(): void {
+      if (raf || document.hidden) return;
+      last = null;
+      frames = 0;
+      fpsTime = performance.now();
+      raf = requestAnimationFrame(frame);
+    }
+    function stop(): void {
       cancelAnimationFrame(raf);
+      raf = 0;
+    }
+    function onVisibility(): void {
+      if (document.hidden) {
+        stop();
+        flushSave();
+      } else start();
+    }
+    document.addEventListener('visibilitychange', onVisibility);
+    start();
+
+    let torn = false;
+    const teardown = (): void => {
+      if (torn) return;
+      torn = true;
+      if (detach === teardown) detach = null;
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+      unbindGlobals();
+      flushSave();
       el.removeEventListener('contextmenu', onContextMenu);
       el.removeEventListener('pointerdown', onPointerDown);
       el.removeEventListener('pointermove', onPointerMove);
@@ -579,10 +737,19 @@ export function createSimulation(): Simulation {
       surface.destroy();
       if (scene === surface) scene = null;
     };
+    detach = teardown;
+    return teardown;
+  }
+
+  function destroy(): void {
+    detach?.();
+    flushSave();
+    audio.close();
   }
 
   // Apply the starting config to the engine and page (count follows on attach).
-  applyConfig(ui.config);
+  // Not persisted: opening a share link must not overwrite the visitor's own save.
+  applyConfig(ui.config, ui.follow, false);
 
   return {
     getState: () => ui,
@@ -620,6 +787,8 @@ export function createSimulation(): Simulation {
     undo,
     redo,
     toggleTheme,
+    setTheme,
+    destroy,
     setHint,
     toast,
     dismissToast: (id) => {
