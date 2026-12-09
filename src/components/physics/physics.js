@@ -1,4 +1,6 @@
-window.Physics = (() => {
+import Ball from '../ball/ball.js';
+
+const Physics = (() => {
   let defaults = {};
 
   const REST_EPS = 36;   // px/s below which a contact is treated as resting (no bounce)
@@ -680,3 +682,5 @@ window.Physics = (() => {
 
   return { init, create };
 })();
+
+export default Physics;

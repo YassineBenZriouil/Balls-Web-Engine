@@ -1,4 +1,4 @@
-window.Scene = (() => {
+const Scene = (() => {
   function create(mount, tpl) {
     const node = tpl.content.firstElementChild.cloneNode(true);
     mount.appendChild(node);
@@ -41,3 +41,5 @@ window.Scene = (() => {
 
   return { create };
 })();
+
+export default Scene;

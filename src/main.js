@@ -1,3 +1,19 @@
+import './main.css';
+import './components/controls/controls.css';
+import './components/scene/scene.css';
+import './components/ball/ball.css';
+import './components/physics/physics.css';
+
+import Ball from './components/ball/ball.js';
+import Scene from './components/scene/scene.js';
+import Physics from './components/physics/physics.js';
+import Controls from './components/controls/controls.js';
+
+import ballHtml from './components/ball/ball.html?raw';
+import sceneHtml from './components/scene/scene.html?raw';
+import physicsHtml from './components/physics/physics.html?raw';
+import controlsHtml from './components/controls/controls.html?raw';
+
 const DEFAULTS = {
   count: 80,
   size: 16,
@@ -86,15 +102,10 @@ const SLIDER_KEYS = Object.keys(RANGES);
 function lerp(a, b, t) { return a + (b - a) * t; }
 function clamp(v, min, max) { return Math.min(max, Math.max(min, v)); }
 
-async function loadTemplate(path) {
-  const res = await fetch(path);
-  if (!res.ok) {
-    throw new Error('Could not load "' + path + '" (' + res.status + '). Serve this folder over HTTP, e.g. `python3 -m http.server` in the Balls folder.');
-  }
-  const html = await res.text();
+function parseTemplate(html, name) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const tpl = doc.querySelector('template');
-  if (!tpl) throw new Error('No <template> found in "' + path + '".');
+  if (!tpl) throw new Error('No <template> found in "' + name + '".');
   return tpl;
 }
 
@@ -102,7 +113,7 @@ function showError(err) {
   const el = document.createElement('div');
   el.className = 'fatal-error';
   el.innerHTML = '<h2>Balls failed to start</h2><p>' + escapeHtml(String(err && err.message || err)) + '</p>' +
-    '<p class="small">If you opened this via file://, run <code>python3 -m http.server</code> in the project folder and open <code>http://localhost:8000</code>.</p>';
+    '<p class="small">Run <code>npm run dev</code> in the project folder and open the URL it prints.</p>';
   document.body.appendChild(el);
 }
 function escapeHtml(s) {
@@ -111,12 +122,10 @@ function escapeHtml(s) {
 
 (async () => {
   try {
-    const [ballTpl, sceneTpl, physicsTpl, controlsTpl] = await Promise.all([
-      loadTemplate('components/ball/ball.html'),
-      loadTemplate('components/scene/scene.html'),
-      loadTemplate('components/physics/physics.html'),
-      loadTemplate('components/controls/controls.html'),
-    ]);
+    const ballTpl = parseTemplate(ballHtml, 'ball.html');
+    const sceneTpl = parseTemplate(sceneHtml, 'scene.html');
+    const physicsTpl = parseTemplate(physicsHtml, 'physics.html');
+    const controlsTpl = parseTemplate(controlsHtml, 'controls.html');
 
     Ball.init(ballTpl);
     Physics.init(physicsTpl);

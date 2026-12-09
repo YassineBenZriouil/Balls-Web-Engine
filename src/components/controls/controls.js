@@ -1,4 +1,6 @@
-window.Controls = (() => {
+import Ball from '../ball/ball.js';
+
+const Controls = (() => {
   function init(mount, tpl, callbacks) {
     const node = tpl.content.firstElementChild.cloneNode(true);
     mount.appendChild(node);
@@ -304,3 +306,5 @@ window.Controls = (() => {
 
   return { init };
 })();
+
+export default Controls;

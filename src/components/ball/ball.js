@@ -1,4 +1,4 @@
-window.Ball = (() => {
+const Ball = (() => {
   let tpl = null;
 
   function init(template) {
@@ -69,3 +69,5 @@ window.Ball = (() => {
 
   return { init, sprite, shades, mix };
 })();
+
+export default Ball;
