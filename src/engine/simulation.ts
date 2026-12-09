@@ -16,6 +16,7 @@ import {
   lerp,
   withThemeColors,
 } from '../config/defaults';
+import { RANDOM_FOLLOW, randomizeConfig, randomizeWorld, type Rng } from '../config/randomize';
 import { loadSaved, readHashConfig, saveConfig, shareUrl } from '../config/storage';
 import type { Config, ConfigKey, FollowTheme, PhysPresetName, PresetName, ResolvedTheme, Theme } from '../types/config';
 import type { Ball, LayoutName, ToolName } from '../types/engine';
@@ -41,6 +42,17 @@ const MAX_TOASTS = 5;
 /** Longest frame step in seconds (a hidden tab or a long task must not explode the physics). */
 const MAX_DT = 0.033;
 
+export interface RandomizeOptions {
+  /**
+   * Also clear the drawn world and place a random spawn layout plus a few bounce
+   * pads, vortices and blocks. Off by default: drawn objects are not part of the
+   * undo history (like `reset`/`clearWorld`), so undo would restore only the config.
+   */
+  world?: boolean;
+  /** Random source in [0, 1) (seed it for reproducible scenes). Defaults to Math.random. */
+  rng?: Rng;
+}
+
 interface HistoryEntry {
   config: Config;
   follow: FollowTheme;
@@ -61,6 +73,14 @@ export interface Simulation {
   resetOne: (key: ConfigKey) => void;
   preset: (name: PresetName) => void;
   physPreset: (name: PhysPresetName) => void;
+  /**
+   * Randomizes every scene and physics setting (count, size, physics sliders,
+   * colours, rainbow, ball types and the scene toggles) as one undo step, and
+   * persists it. Theme, reduced motion, high contrast, sound, volume, profiler,
+   * grab-and-throw and click-to-spawn are kept. Randomized colours are pinned
+   * (they stop following the theme). See `randomizeConfig`.
+   */
+  randomize: (options?: RandomizeOptions) => void;
   reset: () => void;
   togglePause: () => void;
   hop: () => void;
@@ -302,6 +322,24 @@ export function createSimulation(): Simulation {
     applyConfig({ ...ui.config, ...PHYS_PRESETS[name] });
     setHint('Applied the ' + name + ' physics preset.');
     toast(name + ' physics preset', 'ok');
+  }
+
+  function randomize(options: RandomizeOptions = {}): void {
+    const rng = options.rng ?? Math.random;
+    pushHistory();
+    applyConfig(randomizeConfig(ui.config, rng), RANDOM_FOLLOW);
+    // After applyConfig, so the layout arranges the new ball count.
+    if (options.world && scene) {
+      const plan = randomizeWorld(scene.width, scene.height, rng);
+      engine.clearWorld();
+      setTool(null);
+      for (const t of plan.trampolines) engine.addTrampoline(t);
+      for (const p of plan.pockets) engine.addPocket(p);
+      for (const o of plan.obstacles) engine.addObstacle(o);
+      engine.layout(plan.layout);
+    }
+    setHint('Randomized every setting. Undo brings the last scene back.');
+    toast('Randomized everything', 'ok');
   }
 
   function setTool(tool: ToolName | null): void {
@@ -774,6 +812,7 @@ export function createSimulation(): Simulation {
     resetOne,
     preset,
     physPreset,
+    randomize,
     reset,
     togglePause,
     hop,
