@@ -1,9 +1,10 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { DEFAULTS, RANGES } from '../../config/defaults';
 import { useSimulation, useUiState } from '../../simulation-context';
-import type { BallTypeMode, ColorKey, PhysPresetName, PresetName, SliderKey, ToggleKey } from '../../types/config';
+import type { BallTypeMode, ColorKey, EnvironmentName, MaterialName, PhysPresetName, PresetName, Quality, SliderKey, ToggleKey } from '../../types/config';
 import type { LayoutName, ToolName } from '../../types/engine';
 import Icon, { type IconName } from '../icons/Icon';
+import LightPad from './LightPad';
 import ResetButton from './ResetButton';
 import Sheet from './Sheet';
 import Slider from './Slider';
@@ -20,15 +21,21 @@ interface SliderDef {
 
 const SLIDERS: Readonly<Record<SliderKey, SliderDef>> = {
   count: { id: 'count', label: 'Ball count', icon: 'count', tip: 'How many balls are bouncing. [ and ] change it by 10.' },
-  size: { id: 'size', label: 'Ball size', icon: 'size', tip: 'Radius of every ball in pixels. Click the number to type a value.' },
+  size: { id: 'size', label: 'Ball size', icon: 'size', tip: 'Ball radius. Very large balls in a full box are capped so they still fit. Click the number to type a value.' },
   wind: { id: 'wind', label: 'Wind', icon: 'wind', tip: 'Horizontal wind pushing all balls.' },
   turbulence: { id: 'turbulence', label: 'Turbulence', icon: 'turbulence', tip: 'A noise field that makes the motion lively and uneven.' },
   timeScale: { id: 'timescale', label: 'Time scale', icon: 'timeScale', tip: 'Slow motion below 1.0, fast forward above it (0.1 to 2.0).' },
   volume: { id: 'volume', label: 'Volume', icon: 'volume', tip: 'Loudness of the impact sounds.' },
   gravity: { id: 'gravity', label: 'Gravity', icon: 'gravity', tip: 'How strongly gravity pulls the balls down.' },
-  jiggle: { id: 'jiggle', label: 'Jiggle', icon: 'jiggle', tip: 'How wobbly and squishy the balls are when they bounce.' },
+  jiggle: { id: 'jiggle', label: 'Jiggle', icon: 'jiggle', tip: 'Small random kicks, so the pile never quite settles.' },
   bounce: { id: 'bounce', label: 'Bounce', icon: 'bounce', tip: 'How high the balls rebound off the floor and each other.' },
-  friction: { id: 'friction', label: 'Friction', icon: 'friction', tip: 'Grip between balls. Higher stops touching balls from sliding.' },
+  friction: { id: 'friction', label: 'Friction', icon: 'friction', tip: 'Grip between balls and walls. Higher makes balls roll instead of slide.' },
+  lightAzimuth: { id: 'azimuth', label: 'Direction', icon: 'azimuth', tip: 'Where the key light stands around the box. 0° is behind you, at the glass.' },
+  lightElevation: { id: 'elevation', label: 'Height', icon: 'elevation', tip: 'How high the key light hangs. Low light gives long shadows.' },
+  lightIntensity: { id: 'intensity', label: 'Intensity', icon: 'intensity', tip: 'Strength of the key light.' },
+  kelvin: { id: 'kelvin', label: 'Temperature', icon: 'kelvin', tip: 'Colour of the key light: 2000 K is candle-warm, 6500 K is daylight, 10000 K is cool blue sky.' },
+  ambient: { id: 'ambient', label: 'Ambient', icon: 'ambient', tip: 'Soft fill light from the environment, which also sets how bright the reflections are.' },
+  softness: { id: 'softness', label: 'Shadow softness', icon: 'softness', tip: 'Size of the key light: a small light casts crisp shadows, a large one soft ones.' },
 };
 
 interface CheckDef {
@@ -44,19 +51,42 @@ const CHECKS = {
   personality: { key: 'personality', id: 'c-personality', label: 'Personality', tip: 'Per-ball spin and wobble, so no two behave the same.' },
   split: { key: 'split', id: 'c-split', label: 'Split and merge', tip: 'A hard hit splits a ball in two; gentle touches merge them back.' },
   sound: { key: 'sound', id: 'c-sound', label: 'Impact sounds', tip: 'Soft, pitch-scaled thumps when balls hit hard.' },
-  trails: { key: 'trails', id: 'c-trails', label: 'Motion trails', tip: 'Fading trails behind fast balls.' },
   sticky: { key: 'sticky', id: 'c-sticky', label: 'Sticky surfaces', tip: 'Balls that touch the floor or each other stick together.' },
   clickSpawn: { key: 'clickSpawn', id: 'c-click', label: 'Click to spawn', tip: 'Click empty space to drop a ball; right-click a ball to delete it.' },
   grabThrow: { key: 'grabThrow', id: 'c-grab', label: 'Grab and throw', tip: 'Grab a ball, drag it around and let go to fling it.' },
-  profiler: { key: 'profiler', id: 'c-profiler', label: 'Profiler', tip: 'Show live physics and render timings over the canvas.' },
-  grid: { key: 'grid', id: 'c-grid', label: 'Show grid', tip: 'Draw a faint grid over the scene.' },
+  profiler: { key: 'profiler', id: 'c-profiler', label: 'Profiler', tip: 'Show live physics and render timings over the scene.' },
+  grid: { key: 'grid', id: 'c-grid', label: 'Wall grid', tip: 'Paint a faint 10 cm grid on the inside of the box.' },
+  shadows: { key: 'shadows', id: 'c-shadows', label: 'Real-time shadows', tip: 'Shadows cast by the key light. Contact shading under the balls stays on.' },
   reducedMotion: { key: 'reducedMotion', id: 'c-reduced', label: 'Reduced motion', tip: 'Calm the simulation and the interface down.' },
   highContrast: { key: 'highContrast', id: 'c-contrast', label: 'High contrast', tip: 'Stronger edges and labels across the interface.' },
 } as const satisfies Readonly<Record<string, CheckDef>>;
 
 // Swatches show their own colour: the canvas is the user's, so it may be any colour.
 const BALL_SWATCHES = ['#f5f5f7', '#8a8a8a', '#1d1d1f', '#ff5b5b', '#38bdf8', '#22c55e', '#facc15'] as const;
-const BG_SWATCHES = ['#0a0a0a', '#000000', '#f5f5f7', '#ffffff', '#1a1f2b', '#062033'] as const;
+const BG_SWATCHES = ['#2a2a2a', '#111111', '#8a8a8a', '#f5f5f7', '#d8d2c4', '#1a2433'] as const;
+
+const MATERIAL_BUTTONS: readonly [MaterialName, string][] = [
+  ['plastic', 'Plastic'],
+  ['rubber', 'Rubber'],
+  ['metal', 'Chrome'],
+  ['brushed', 'Brushed'],
+  ['glass', 'Glass'],
+  ['marble', 'Marble'],
+  ['mixed', 'Mixed'],
+];
+
+const ENVIRONMENT_BUTTONS: readonly [EnvironmentName, string][] = [
+  ['studio', 'Studio'],
+  ['daylight', 'Daylight'],
+  ['dusk', 'Dusk'],
+  ['night', 'Night'],
+];
+
+const QUALITY_BUTTONS: readonly [Quality, string][] = [
+  ['low', 'Low'],
+  ['medium', 'Medium'],
+  ['high', 'High'],
+];
 
 const PRESET_BUTTONS: readonly [PresetName, string][] = [
   ['neon', 'Neon'],
@@ -79,11 +109,13 @@ const PHYS_PRESETS: readonly [PhysPresetName, string][] = [
 ];
 
 // ---- collapsible sections (open state survives a reload) ----
-type SectionId = 'balls' | 'physics' | 'world' | 'tools' | 'appearance' | 'export' | 'a11y';
+type SectionId = 'balls' | 'material' | 'lighting' | 'physics' | 'world' | 'tools' | 'appearance' | 'export' | 'a11y';
 const SECTIONS_KEY = 'balls-sections';
 const DEFAULT_OPEN: Readonly<Record<SectionId, boolean>> = {
   balls: true,
-  physics: true,
+  material: true,
+  lighting: true,
+  physics: false,
   world: false,
   tools: true,
   appearance: false,
@@ -171,6 +203,27 @@ function Seg<V extends string>({ id, label, options, active, onPick }: { id: str
         <button
           key={value}
           type="button"
+          aria-pressed={value === active}
+          onClick={() => {
+            onPick(value);
+          }}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A wrapping grid of mutually exclusive choices (materials): same states as Seg, more options. */
+function ChoiceGrid<V extends string>({ id, label, options, active, onPick }: { id: string; label: string; options: readonly [V, string][]; active: V; onPick: (v: V) => void }) {
+  return (
+    <div className="grid grid-cols-4 gap-1.5" id={id} role="group" aria-label={label}>
+      {options.map(([value, text]) => (
+        <button
+          key={value}
+          type="button"
+          className="balls-btn px-1"
           aria-pressed={value === active}
           onClick={() => {
             onPick(value);
@@ -430,7 +483,7 @@ export default function Controls() {
             swatches={BALL_SWATCHES}
             changed={!follow.color}
             dimmed={config.rainbow}
-            tipProps={tipProps(config.rainbow ? 'Turn off Rainbow balls to use one colour.' : 'Colour of every ball.')}
+            tipProps={tipProps(config.rainbow ? 'Turn off Rainbow balls to use one colour.' : 'Colour of every ball: the paint on plastic, the tint of metal and glass.')}
           />
           {check(CHECKS.rainbow)}
           <div className="flex flex-col gap-2 py-1" {...tipProps('Ball behaviour mix. Mixed is an even spread, Random is chaos.')}>
@@ -456,6 +509,92 @@ export default function Controls() {
       )}
 
       {section(
+        'material',
+        'Material',
+        <>
+          <div
+            className="flex flex-col gap-2 py-1"
+            {...tipProps('What the balls are made of. Mixed gives every ball its own. Glass refracts the box behind it and costs the most.')}
+          >
+            <div className="flex items-center gap-1">
+              <FieldLabel icon="material">Surface</FieldLabel>
+              <ResetButton
+                label="Material"
+                hidden={config.material === DEFAULTS.material}
+                onReset={() => {
+                  sim.resetOne('material');
+                }}
+              />
+            </div>
+            <ChoiceGrid<MaterialName>
+              id="c-material"
+              label="Ball material"
+              options={MATERIAL_BUTTONS}
+              active={config.material}
+              onPick={(v) => {
+                sim.change('material', v);
+              }}
+            />
+          </div>
+        </>,
+      )}
+
+      {section(
+        'lighting',
+        'Lighting',
+        <>
+          <div className="flex flex-col gap-2 py-1" {...tipProps('The room around the box: what the balls reflect, plus a key light to match. Tune it below.')}>
+            <FieldLabel icon="environment">Environment</FieldLabel>
+            <Seg<EnvironmentName>
+              id="c-environment"
+              label="Environment"
+              options={ENVIRONMENT_BUTTONS}
+              active={config.environment}
+              onPick={sim.lighting}
+            />
+          </div>
+          <div className="flex items-center gap-4 py-1" {...tipProps('Drag the dot to move the key light. The rim is low light, the centre is overhead, the glass is at the bottom.')}>
+            <LightPad
+              azimuth={config.lightAzimuth}
+              elevation={config.lightElevation}
+              onChange={(a, e) => {
+                sim.changeMany({ lightAzimuth: a, lightElevation: e }, 'lightAzimuth');
+              }}
+              onCommit={() => {
+                sim.commit('lightAzimuth');
+              }}
+            />
+            <p className="text-caption text-text-muted">
+              Key light
+              <br />
+              <span className="text-text-secondary tabular-nums">
+                {Math.round(config.lightAzimuth)}° around, {Math.round(config.lightElevation)}° high
+              </span>
+            </p>
+          </div>
+          {slider('lightAzimuth')}
+          {slider('lightElevation')}
+          {slider('lightIntensity')}
+          {slider('kelvin')}
+          {slider('ambient')}
+          {slider('softness')}
+          {check(CHECKS.shadows)}
+          <div className="flex flex-col gap-2 py-1" {...tipProps('Low: 1x pixels, small shadow map, no glass refraction. High: sharpest, real glass.')}>
+            <FieldLabel icon="quality">Quality</FieldLabel>
+            <Seg<Quality>
+              id="c-quality"
+              label="Render quality"
+              options={QUALITY_BUTTONS}
+              active={config.quality}
+              onPick={(v) => {
+                sim.change('quality', v);
+              }}
+            />
+          </div>
+        </>,
+      )}
+
+      {section(
         'physics',
         'Physics',
         <>
@@ -477,7 +616,6 @@ export default function Controls() {
           {slider('wind')}
           {slider('turbulence')}
           {slider('timeScale')}
-          {check(CHECKS.trails)}
           {check(CHECKS.sticky)}
           {check(CHECKS.sound)}
           {slider('volume')}
@@ -488,7 +626,7 @@ export default function Controls() {
         'tools',
         'Scene tools',
         <>
-          <div className="flex flex-col gap-2 py-1" {...tipProps('Pick a tool, then drag on the canvas. Right-click a shape to delete it. Esc puts the tool away.')}>
+          <div className="flex flex-col gap-2 py-1" {...tipProps('Pick a tool, then drag on the floor of the box. Right-click an object to delete it. Esc puts the tool away.')}>
             <FieldLabel icon="draw">Draw</FieldLabel>
             <Seg<ToolName>
               id="c-tool"
@@ -531,12 +669,12 @@ export default function Controls() {
           <ColorField
             colorKey="bg"
             inputId="c-bg"
-            label="Background"
+            label="Wall colour"
             icon="background"
             value={config.bg}
             swatches={BG_SWATCHES}
             changed={!follow.bg}
-            tipProps={tipProps('Canvas background colour. Left alone, it follows the theme.')}
+            tipProps={tipProps('Paint inside the box. Left alone, it follows the theme: a dark box in dark mode, a light one in light mode.')}
           />
           {check(CHECKS.grid)}
         </>,

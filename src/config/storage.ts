@@ -1,21 +1,30 @@
-import type { BallTypeMode, Config, FollowTheme, Theme } from '../types/config';
-import { DEFAULTS, LEGACY_CANVAS, RANGES, clamp, isSliderKey } from './defaults';
+import type { Config, FollowTheme, Theme } from '../types/config';
+import { DEFAULTS, ENVIRONMENTS, LEGACY_CANVAS, MATERIALS, QUALITIES, RANGES, clamp, isSliderKey } from './defaults';
 
 export const STORAGE_KEY = 'balls-config';
 export const ONBOARD_KEY = 'balls-onboard';
 
 const THEMES: readonly Theme[] = ['auto', 'light', 'dark'];
-const BALL_TYPE_MODES: readonly BallTypeMode[] = ['normal', 'mixed', 'random'];
+
+/** String keys that take one of a fixed set of values. */
+type EnumKey = 'theme' | 'ballTypeMode' | 'material' | 'environment' | 'quality';
+const ENUMS: Readonly<Record<EnumKey, readonly string[]>> = {
+  theme: THEMES,
+  ballTypeMode: ['normal', 'mixed', 'random'],
+  material: MATERIALS,
+  environment: ENVIRONMENTS,
+  quality: QUALITIES,
+};
+
+function isEnumKey(key: string): key is EnumKey {
+  return Object.hasOwn(ENUMS, key);
+}
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
-/** A share hash longer than this is ignored (a full config is ~600 characters). */
+/** A share hash longer than this is ignored (a full config is ~900 characters). */
 const MAX_HASH_LENGTH = 4096;
 
 export function isTheme(v: unknown): v is Theme {
   return typeof v === 'string' && (THEMES as readonly string[]).includes(v);
-}
-
-function isBallTypeMode(v: unknown): v is BallTypeMode {
-  return typeof v === 'string' && (BALL_TYPE_MODES as readonly string[]).includes(v);
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -23,8 +32,9 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 /**
- * Keep only the keys of `raw` that are valid config values. Unknown keys and
- * wrongly typed values are dropped so they fall back to the defaults; slider
+ * Keep only the keys of `raw` that are valid config values. Unknown keys (such
+ * as `trails` from the 2D version) and wrongly typed values are dropped so they
+ * fall back to the defaults; old saves without the 3D keys get their defaults; slider
  * numbers are clamped to their range (fractions are allowed, since pinch and
  * Shift fine-tuning produce them).
  */
@@ -35,10 +45,8 @@ export function sanitizeConfig(raw: unknown): Partial<Config> {
     const v = raw[key];
     if (v === undefined) continue;
     const def = DEFAULTS[key];
-    if (key === 'theme') {
-      if (isTheme(v)) out.theme = v;
-    } else if (key === 'ballTypeMode') {
-      if (isBallTypeMode(v)) out.ballTypeMode = v;
+    if (isEnumKey(key)) {
+      if (typeof v === 'string' && ENUMS[key].includes(v)) out[key] = v;
     } else if (key === 'color' || key === 'bg') {
       if (typeof v === 'string' && HEX_COLOR.test(v)) out[key] = v;
     } else if (typeof def === 'number') {

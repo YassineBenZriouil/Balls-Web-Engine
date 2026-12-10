@@ -8,10 +8,14 @@ import type { SliderKey } from '../../types/config';
  */
 const SCALE: Partial<Record<SliderKey, number>> = { timeScale: 100 };
 
+/** Units shown after the number (typed values may include them; they are stripped). */
+const SUFFIX: Partial<Record<SliderKey, string>> = { lightAzimuth: '°', lightElevation: '°', kelvin: ' K' };
+
 export function formatValue(key: SliderKey, raw: number): string {
   const scale = SCALE[key];
   if (scale) return (raw / scale).toFixed(1);
-  return String(Math.round(raw));
+  if (key === 'kelvin') return String(Math.round(raw / 50) * 50) + (SUFFIX[key] ?? '');
+  return String(Math.round(raw)) + (SUFFIX[key] ?? '');
 }
 
 /** Parses a typed value in display units; null when it is not a number. */

@@ -1,13 +1,19 @@
 /**
- * Simulation controller: owns the physics engine, the canvas loop, pointer
- * gestures, config history and persistence. Framework-free; the React UI reads
- * a `UiState` snapshot through `subscribe`/`getState` and calls the actions.
+ * Simulation controller: owns the 3D stage (loaded lazily), the frame loop,
+ * pointer gestures, config history and persistence. Framework-free; the React UI
+ * reads a `UiState` snapshot through `subscribe`/`getState` and calls the actions.
  * Per-frame data (stats, profiler text) never goes through React state.
+ *
+ * The config is the single source of truth. The stage arrives asynchronously
+ * (three.js and Rapier are separate chunks), so every change is applied to the
+ * config at once and pushed to the stage whenever it exists; when it becomes
+ * ready it receives the whole current state.
  */
 import {
   DEFAULTS,
   FOLLOW_ALL,
   LABELS,
+  LIGHTING_PRESETS,
   PHYS_PRESETS,
   PRESETS,
   RANGES,
@@ -18,22 +24,20 @@ import {
 } from '../config/defaults';
 import { RANDOM_FOLLOW, randomizeConfig, randomizeWorld, type Rng } from '../config/randomize';
 import { loadSaved, readHashConfig, saveConfig, shareUrl } from '../config/storage';
-import type { Config, ConfigKey, FollowTheme, PhysPresetName, PresetName, ResolvedTheme, Theme } from '../types/config';
-import type { Ball, LayoutName, ToolName } from '../types/engine';
+import type { Config, ConfigKey, EnvironmentName, FollowTheme, PhysPresetName, PresetName, ResolvedTheme, Theme } from '../types/config';
+import type { LayoutName, LookParams, PhysicsParams, ScreenPoint, Stage, ToolName } from '../types/engine';
 import type { Stats, ToastType, UiState } from '../types/ui';
 import { createImpactAudio } from './audio';
 import { setFavicon } from './favicon';
-import { createPhysics } from './physics';
-import { drawBackground, drawBalls, drawThrowPreview, drawWorld, type DragRect } from './render';
-import { createScene, type SceneSurface } from './scene';
+import { failureFrom, probeSupport } from './support';
 
 export const INITIAL_HINT = 'Drag to shove, grab a ball to throw it, or pick a tool from the panel.';
 
 const THEME_ORDER: readonly Theme[] = ['dark', 'light', 'auto'];
 const TOOL_HINTS: Readonly<Record<ToolName, string>> = {
-  trampoline: 'Drag to paint a bounce pad. Right-click a pad to delete.',
-  pocket: 'Drag to place a vortex (pull). Right-click to delete.',
-  obstacle: 'Drag to place a block. Right-click a block to delete.',
+  trampoline: 'Drag on the floor to lay a bounce pad. Right-click a pad to delete it.',
+  pocket: 'Click in the box to place a vortex; drag to size it. Right-click its core to delete it.',
+  obstacle: 'Drag on the floor to set down a block. Right-click a block to delete it.',
 };
 /** Most impact sounds started per frame (hundreds of balls can collide in one frame). */
 const MAX_VOICES_PER_FRAME = 4;
@@ -65,20 +69,29 @@ export interface Simulation {
   onStats: (listener: (s: Stats) => void) => () => void;
   /** Element whose text receives the per-frame profiler readout. */
   setProfilerSink: (el: HTMLElement | null) => void;
-  /** Bind the canvas: starts the render loop and gestures. Returns the teardown. */
-  attach: (el: HTMLElement, canvas: HTMLCanvasElement) => () => void;
+  /**
+   * Bind the scene element: loads the 3D stage into it (the stage creates its own
+   * canvas), starts the frame loop and gestures. Returns the teardown.
+   */
+  attach: (el: HTMLElement) => () => void;
 
   change: <K extends ConfigKey>(key: K, value: Config[K], forceHistory?: boolean) => void;
+  /**
+   * Several keys as one change. Repeated calls with the same `group` while it is
+   * open (a drag) form one undo step; `commit(group)` closes it.
+   */
+  changeMany: (patch: Partial<Config>, group: ConfigKey) => void;
   commit: (key: ConfigKey) => void;
   resetOne: (key: ConfigKey) => void;
   preset: (name: PresetName) => void;
   physPreset: (name: PhysPresetName) => void;
+  /** Environment preset: sets the reflections plus a matching key light, as one undo step. */
+  lighting: (name: EnvironmentName) => void;
   /**
-   * Randomizes every scene and physics setting (count, size, physics sliders,
-   * colours, rainbow, ball types and the scene toggles) as one undo step, and
-   * persists it. Theme, reduced motion, high contrast, sound, volume, profiler,
-   * grab-and-throw and click-to-spawn are kept. Randomized colours are pinned
-   * (they stop following the theme). See `randomizeConfig`.
+   * Randomizes every scene, physics, material and lighting setting as one undo
+   * step, and persists it. Theme, reduced motion, high contrast, sound, volume,
+   * profiler, grab-and-throw, click-to-spawn, shadows and quality are kept.
+   * Randomized colours are pinned (they stop following the theme). See `randomizeConfig`.
    */
   randomize: (options?: RandomizeOptions) => void;
   reset: () => void;
@@ -96,17 +109,18 @@ export interface Simulation {
   /** Legacy: the UI owns the theme now and should call `setTheme`. This only cycles the old `config.theme`. */
   toggleTheme: () => void;
   /**
-   * Tells the canvas which theme the chrome is in. Colour keys that follow the
+   * Tells the scene which theme the chrome is in. Colour keys that follow the
    * theme (see `UiState.follow`) switch to that theme's monochrome default;
    * user-picked colours are kept. Not recorded in undo history, not persisted.
    * After the first call the simulation stops writing `data-theme` on <html>.
    */
   setTheme: (theme: ResolvedTheme) => void;
   /**
-   * Tears down the canvas loop and every global listener, flushes a pending save
-   * and closes audio. Idempotent; `attach` can be called again afterwards.
-   * Don't call it from a component effect cleanup (StrictMode runs those on the
-   * dev double-mount); the `attach` teardown already covers unmount.
+   * Tears down the frame loop, the stage (GPU resources and the physics world)
+   * and every global listener, flushes a pending save and closes audio.
+   * Idempotent; `attach` can be called again afterwards. Don't call it from a
+   * component effect cleanup (StrictMode runs those on the dev double-mount);
+   * the `attach` teardown already covers unmount.
    */
   destroy: () => void;
   setHint: (text: string) => void;
@@ -117,7 +131,7 @@ export interface Simulation {
 function smartCount(): number {
   const w = Math.max(300, window.innerWidth - 320);
   const h = Math.max(200, window.innerHeight - 100);
-  return Math.max(10, Math.min(200, Math.round((w * h) / 5000)));
+  return Math.max(30, Math.min(110, Math.round((w * h) / 10000)));
 }
 
 function resolveTheme(t: Theme): ResolvedTheme {
@@ -125,8 +139,48 @@ function resolveTheme(t: Theme): ResolvedTheme {
   return t;
 }
 
+/** Settings that belong to the visitor and their device, kept when a preset or a shared scene loads. */
+function keptSettings(c: Config): Pick<Config, 'theme' | 'reducedMotion' | 'highContrast' | 'quality' | 'shadows'> {
+  return { theme: c.theme, reducedMotion: c.reducedMotion, highContrast: c.highContrast, quality: c.quality, shadows: c.shadows };
+}
+
+/** Slider values (0..100 scales) to physical units. */
+function physicsParams(c: Config, reducedMotion: boolean): PhysicsParams {
+  return {
+    gravity: lerp(1, 20, c.gravity / 100),
+    bounce: (c.bounce / 100) * 0.95,
+    jiggle: (c.jiggle / 100) * (reducedMotion ? 0.15 : 1),
+    friction: (c.friction / 100) * 1.2,
+    wind: (c.wind / 100) * 8,
+    turbulence: (c.turbulence / 100) * 12,
+    timeScale: c.timeScale / 100,
+    sticky: c.sticky,
+    split: c.split,
+    personality: c.personality,
+    massVary: c.massVary ? 1.8 : 0,
+    ballTypeMode: c.ballTypeMode,
+    sound: c.sound,
+  };
+}
+
+function lookParams(c: Config, reducedMotion: boolean): LookParams {
+  return {
+    wall: c.bg,
+    grid: c.grid,
+    environment: c.environment,
+    azimuth: c.lightAzimuth,
+    elevation: c.lightElevation,
+    intensity: c.lightIntensity / 100,
+    kelvin: c.kelvin,
+    ambient: c.ambient / 100,
+    softness: c.softness / 100,
+    shadows: c.shadows,
+    quality: c.quality,
+    parallax: !reducedMotion,
+  };
+}
+
 export function createSimulation(): Simulation {
-  const engine = createPhysics();
   const audio = createImpactAudio();
 
   const saved = loadSaved();
@@ -145,8 +199,10 @@ export function createSimulation(): Simulation {
     follow: saved?.follow ?? FOLLOW_ALL,
     systemReducedMotion: reducedMotionQuery.matches,
     reducedMotion: initialConfig.reducedMotion || reducedMotionQuery.matches,
+    stage: 'loading',
+    failure: null,
   };
-  /** Last config pushed into the engine, to apply only what changed. */
+  /** Last config pushed into the stage, to apply only what changed. */
   let applied: Config | null = null;
   const listeners = new Set<() => void>();
   const statsListeners = new Set<(s: Stats) => void>();
@@ -160,7 +216,7 @@ export function createSimulation(): Simulation {
   let detach: (() => void) | null = null;
   let toastSeq = 0;
 
-  let scene: SceneSurface | null = null;
+  let stage: Stage | null = null;
 
   function update(patch: Partial<UiState>): void {
     ui = { ...ui, ...patch };
@@ -196,47 +252,31 @@ export function createSimulation(): Simulation {
     return resolveTheme(config.theme);
   }
 
-  function applyPhysics(c: Config, reducedMotion: boolean): void {
-    engine.setParams({
-      gravity: lerp(300, 2800, c.gravity / 100),
-      bounce: (c.bounce / 100) * 0.96,
-      jiggle: c.jiggle / 100,
-      friction: (c.friction / 100) * 6,
-      calm: reducedMotion ? 1 : 0,
-      wind: (c.wind / 100) * 700,
-      turbulence: (c.turbulence / 100) * 420,
-      timeScale: c.timeScale / 100,
-      sticky: c.sticky,
-      split: c.split,
-      personality: c.personality,
-      massVary: c.massVary ? 1.8 : 0,
-      ballTypeMode: c.ballTypeMode,
-      trails: c.trails,
-      sound: c.sound ? c.volume / 100 : 0,
-    });
-  }
-
-  /** Pushes only what changed into the engine (re-styling re-rolls rainbow hues, setCount drops spawned balls). */
-  function applyVisuals(c: Config, prev: Config | null): void {
-    if (prev?.color !== c.color || prev.rainbow !== c.rainbow) engine.setStyle({ color: c.color, rainbow: c.rainbow });
-    if (prev?.size !== c.size) engine.setRadius(c.size);
-    if (prev?.color !== c.color) setFavicon(c.color);
+  /** Pushes only what changed into the stage (re-styling re-rolls rainbow hues and mixed materials). */
+  function applyToStage(s: Stage, c: Config, prev: Config | null, reducedMotion: boolean): void {
+    s.setParams(physicsParams(c, reducedMotion));
+    if (prev?.color !== c.color || prev.rainbow !== c.rainbow || prev.material !== c.material) {
+      s.setStyle({ color: c.color, rainbow: c.rainbow, material: c.material });
+    }
+    if (prev?.size !== c.size) s.setSize(c.size);
+    if (prev?.count !== c.count) s.setCount(c.count);
+    s.setLook(lookParams(c, reducedMotion));
   }
 
   /**
-   * Applies a config to the engine and page. Colour keys that follow the theme
-   * are filled from the current canvas theme. Persists unless `save` is false.
+   * Applies a config to the stage and page. Colour keys that follow the theme
+   * are filled from the current scene theme. Persists unless `save` is false.
    */
   function applyConfig(conf: Config, follow: FollowTheme = ui.follow, save = true): void {
     if (!themeOwnedByUi) canvasTheme = legacyCanvasTheme(conf);
     const config = withThemeColors(conf, follow, canvasTheme);
     const reducedMotion = config.reducedMotion || ui.systemReducedMotion;
     const prev = applied;
-    applyPhysics(config, reducedMotion);
-    applyVisuals(config, prev);
-    // Ball count waits for the canvas so spawn positions use its real size.
-    if (scene && prev?.count !== config.count) engine.setCount(config.count);
-    applied = config;
+    if (stage) {
+      applyToStage(stage, config, prev, reducedMotion);
+      applied = config;
+    }
+    if (prev?.color !== config.color) setFavicon(config.color);
     // Turning sound on happens inside a click/key handler, so the AudioContext may start here.
     // The initial apply (prev null) is skipped: a saved `sound: true` waits for the first gesture.
     if (prev && config.sound && !prev.sound) audio.unlock();
@@ -290,6 +330,14 @@ export function createSimulation(): Simulation {
     setHint('Adjusted ' + LABELS[key] + '.');
   }
 
+  function changeMany(patch: Partial<Config>, group: ConfigKey): void {
+    if (!activeKeys.has(group)) {
+      pushHistory();
+      activeKeys.add(group);
+    }
+    applyConfig({ ...ui.config, ...patch });
+  }
+
   function commit(key: ConfigKey): void {
     activeKeys.delete(key);
     persist();
@@ -309,10 +357,7 @@ export function createSimulation(): Simulation {
     pushHistory();
     const c = ui.config;
     // Presets keep their own colours; a key a preset leaves out follows the theme.
-    applyConfig(
-      { ...DEFAULTS, ...p, theme: c.theme, reducedMotion: c.reducedMotion, highContrast: c.highContrast },
-      { color: p.color === undefined, bg: p.bg === undefined },
-    );
+    applyConfig({ ...DEFAULTS, ...p, ...keptSettings(c) }, { color: p.color === undefined, bg: p.bg === undefined });
     setHint('Applied the ' + name + ' preset.');
     toast(name + ' preset applied', 'ok');
   }
@@ -324,34 +369,47 @@ export function createSimulation(): Simulation {
     toast(name + ' physics preset', 'ok');
   }
 
+  function lighting(name: EnvironmentName): void {
+    pushHistory();
+    applyConfig({ ...ui.config, ...LIGHTING_PRESETS[name] });
+    setHint('Lighting: ' + name + '. Tune the key light below.');
+  }
+
+  function placeWorld(rng: Rng): void {
+    if (!stage) return;
+    const plan = randomizeWorld(rng);
+    stage.clearWorld();
+    for (const p of plan.pads) stage.addPad(p);
+    for (const v of plan.vortices) stage.addVortex(v);
+    for (const b of plan.blocks) stage.addBlock(b);
+    stage.layout(plan.layout);
+  }
+
   function randomize(options: RandomizeOptions = {}): void {
     const rng = options.rng ?? Math.random;
     pushHistory();
     applyConfig(randomizeConfig(ui.config, rng), RANDOM_FOLLOW);
     // After applyConfig, so the layout arranges the new ball count.
-    if (options.world && scene) {
-      const plan = randomizeWorld(scene.width, scene.height, rng);
-      engine.clearWorld();
+    if (options.world) {
       setTool(null);
-      for (const t of plan.trampolines) engine.addTrampoline(t);
-      for (const p of plan.pockets) engine.addPocket(p);
-      for (const o of plan.obstacles) engine.addObstacle(o);
-      engine.layout(plan.layout);
+      placeWorld(rng);
     }
     setHint('Randomized every setting. Undo brings the last scene back.');
     toast('Randomized everything', 'ok');
   }
 
   function setTool(tool: ToolName | null): void {
+    stage?.cancelTool();
     update({ tool });
     if (tool) setHint(TOOL_HINTS[tool]);
   }
 
   function reset(): void {
     pushHistory();
-    engine.clearWorld();
+    stage?.clearWorld();
     setTool(null);
-    applyConfig({ ...DEFAULTS, count: smartCount() }, FOLLOW_ALL);
+    // Quality and shadows describe the device, not the scene: they survive a reset.
+    applyConfig({ ...DEFAULTS, count: smartCount(), quality: ui.config.quality, shadows: ui.config.shadows }, FOLLOW_ALL);
     setHint('Scene reset to defaults.');
     toast('Scene reset', 'info');
   }
@@ -362,38 +420,49 @@ export function createSimulation(): Simulation {
   }
 
   function hop(): void {
-    engine.hop(500 + ui.config.gravity * 22);
+    stage?.hop(1);
     setHint('HOP! All balls launched.');
   }
 
   function slowHop(): void {
-    engine.slowHop(900 + ui.config.gravity * 30);
+    stage?.slowHop(1.2);
     setHint('Slow motion… then HOP!');
   }
 
   function layout(name: LayoutName): void {
-    engine.layout(name);
-    setHint('Arranged balls in a ' + name + ' layout.');
+    stage?.layout(name);
+    setHint('Arranged the balls: ' + name + '.');
   }
 
   function exportPng(): void {
-    try {
-      if (!scene) throw new Error('Scene not ready');
-      const a = document.createElement('a');
-      a.href = scene.canvas.toDataURL('image/png');
-      a.download = 'balls-scene.png';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setHint('Exported scene as PNG.');
-      toast('PNG exported', 'ok');
-    } catch {
+    if (!stage) {
       toast('Could not export PNG', 'error');
+      return;
     }
+    stage
+      .toBlob()
+      .then((blob) => {
+        if (!blob) throw new Error('empty');
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'balls-scene.png';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => {
+          URL.revokeObjectURL(url);
+        }, 1000);
+        setHint('Exported scene as PNG.');
+        toast('PNG exported', 'ok');
+      })
+      .catch(() => {
+        toast('Could not export PNG', 'error');
+      });
   }
 
   function clearWorld(): void {
-    engine.clearWorld();
+    stage?.clearWorld();
     setTool(null);
     setHint('Removed all drawn objects.');
     toast('World cleared', 'info');
@@ -467,11 +536,7 @@ export function createSimulation(): Simulation {
       pushHistory();
       const c = ui.config;
       // Not persisted: the visitor's own save stays until they change something.
-      applyConfig(
-        { ...DEFAULTS, ...shared.config, theme: c.theme, reducedMotion: c.reducedMotion, highContrast: c.highContrast },
-        shared.follow,
-        false,
-      );
+      applyConfig({ ...DEFAULTS, ...shared.config, ...keptSettings(c) }, shared.follow, false);
       toast('Shared scene loaded', 'ok');
     };
     window.addEventListener('pointerdown', unlockAudio, true);
@@ -490,290 +555,282 @@ export function createSimulation(): Simulation {
     };
   }
 
-  // ---- canvas, gestures and loop ----
-  function attach(el: HTMLElement, canvas: HTMLCanvasElement): () => void {
+  // ---- stage, gestures and loop ----
+  function attach(el: HTMLElement): () => void {
     detach?.();
-    const surface = createScene(el, canvas);
-    scene = surface;
-    engine.resize(surface.width, surface.height);
-    engine.setCount(ui.config.count);
     const unbindGlobals = bindGlobals();
-
-    // gestures: tap poke, drag fling, pinch size, grab-throw, tools
-    const pointers = new Map<number, { x: number; y: number }>();
-    let dragStart: { x: number; y: number; id: number } | null = null;
-    let pinchDist: number | null = null;
-    let grabBall: Ball | null = null;
-    let grabLast: { x: number; y: number; t: number; pid: number } | null = null;
-    let toolDrag: DragRect | null = null;
-
-    function sceneXY(e: PointerEvent): { x: number; y: number } {
-      const rect = el.getBoundingClientRect();
-      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
-    }
-
-    function onContextMenu(e: MouseEvent): void {
-      e.preventDefault();
-    }
-
-    function onPointerDown(e: PointerEvent): void {
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      try {
-        el.setPointerCapture(e.pointerId);
-      } catch {
-        /* ignore */
-      }
-      const p = sceneXY(e);
-      const rightClick = e.button === 2;
-      const tool = ui.tool;
-
-      if (tool) {
-        if (rightClick) {
-          engine.removeWorldAt(p.x, p.y);
-          return;
-        }
-        toolDrag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
-        if (pointers.size === 1) dragStart = { x: e.clientX, y: e.clientY, id: e.pointerId };
-        return;
-      }
-
-      if (rightClick) {
-        if (engine.removeAt(p.x, p.y)) setHint('Ball removed.');
-        return;
-      }
-
-      // grab-and-throw
-      if (ui.config.grabThrow) {
-        const b = engine.grab(p.x, p.y);
-        if (b) {
-          grabBall = b;
-          grabLast = { x: p.x, y: p.y, t: performance.now(), pid: e.pointerId };
-          return;
-        }
-      }
-
-      engine.poke(p.x, p.y, 130, 160);
-      if (pointers.size === 1) dragStart = { x: e.clientX, y: e.clientY, id: e.pointerId };
-    }
-
-    function onPointerMove(e: PointerEvent): void {
-      if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      const p = sceneXY(e);
-
-      if (grabBall && grabLast?.pid === e.pointerId) {
-        const now = performance.now();
-        const dt = Math.max(1, now - grabLast.t);
-        grabBall.vx = ((p.x - grabLast.x) / dt) * 1000 * 0.5;
-        grabBall.vy = ((p.y - grabLast.y) / dt) * 1000 * 0.5;
-        engine.moveGrab(p.x, p.y);
-        grabLast = { x: p.x, y: p.y, t: now, pid: e.pointerId };
-        return;
-      }
-
-      if (toolDrag && e.pointerId === dragStart?.id) {
-        toolDrag.x1 = p.x;
-        toolDrag.y1 = p.y;
-        return;
-      }
-
-      if (pointers.size === 2) {
-        const [a, b] = [...pointers.values()];
-        if (!a || !b) return;
-        const d = Math.hypot(a.x - b.x, a.y - b.y);
-        if (pinchDist === null) {
-          pinchDist = d;
-          return;
-        }
-        const delta = (d - pinchDist) * 0.04;
-        if (Math.abs(delta) >= 0.5) {
-          pinchDist = d;
-          if (!activeKeys.has('size')) {
-            activeKeys.add('size');
-            pushHistory();
-          }
-          applyConfig({ ...ui.config, size: clamp(ui.config.size + delta, RANGES.size[0], RANGES.size[1]) });
-        }
-      }
-    }
-
-    function onPointerUp(e: PointerEvent): void {
-      const p = sceneXY(e);
-      pointers.delete(e.pointerId);
-      if (pointers.size < 2) pinchDist = null;
-
-      if (grabBall && grabLast?.pid === e.pointerId) {
-        const b = engine.releaseGrab();
-        if (b) {
-          const now = performance.now();
-          const dt = Math.max(1, now - grabLast.t);
-          b.vx = ((p.x - grabLast.x) / dt) * 1000;
-          b.vy = ((p.y - grabLast.y) / dt) * 1000;
-          setHint('Thrown!');
-        }
-        grabBall = null;
-        grabLast = null;
-        return;
-      }
-
-      const tool = ui.tool;
-      if (toolDrag && e.pointerId === dragStart?.id) {
-        const x = Math.min(toolDrag.x0, toolDrag.x1);
-        const y = Math.min(toolDrag.y0, toolDrag.y1);
-        const w = Math.abs(toolDrag.x1 - toolDrag.x0);
-        const h = Math.abs(toolDrag.y1 - toolDrag.y0);
-        if (w < 4 && h < 4) {
-          // click instead of drag
-          if (tool === 'pocket') {
-            engine.addPocket({ x: toolDrag.x0, y: toolDrag.y0, strength: 900, radius: 90 });
-            setHint('Vortex placed.');
-          } else if (tool === 'obstacle') {
-            engine.addObstacle({ x, y, w: 60, h: 60 });
-            setHint('Block placed.');
-          }
-        } else if (tool === 'trampoline') {
-          engine.addTrampoline({ x, y, w, h, power: 1.7 });
-          setHint('Bounce pad painted.');
-        } else if (tool === 'pocket') {
-          engine.addPocket({ x: x + w / 2, y: y + h / 2, strength: 900, radius: Math.max(w, h) });
-          setHint('Vortex placed.');
-        } else if (tool === 'obstacle') {
-          engine.addObstacle({ x, y, w, h });
-          setHint('Block placed.');
-        }
-        toolDrag = null;
-        return;
-      }
-
-      if (dragStart?.id === e.pointerId) {
-        const dx = e.clientX - dragStart.x;
-        const dy = e.clientY - dragStart.y;
-        if (Math.hypot(dx, dy) < 10 && ui.config.clickSpawn && !grabBall) {
-          engine.spawnAt(p.x, p.y);
-          setHint('Ball spawned.');
-        } else if (Math.hypot(dx, dy) > 50) {
-          engine.fling(dx * 6, dy * 6);
-          setHint('Fling! All balls shoved in the swipe direction.');
-        }
-        dragStart = null;
-        activeKeys.delete('size');
-        persist();
-      }
-    }
-
-    function onPointerCancel(e: PointerEvent): void {
-      pointers.delete(e.pointerId);
-      if (pointers.size < 2) pinchDist = null;
-      dragStart = null;
-      if (grabBall) {
-        engine.releaseGrab();
-        grabBall = null;
-        grabLast = null;
-      }
-      toolDrag = null;
-    }
-
-    el.addEventListener('contextmenu', onContextMenu);
-    el.addEventListener('pointerdown', onPointerDown);
-    el.addEventListener('pointermove', onPointerMove);
-    el.addEventListener('pointerup', onPointerUp);
-    el.addEventListener('pointercancel', onPointerCancel);
-
-    // ---- stats + main loop ----
-    let frames = 0;
-    let fpsTime = performance.now();
-    let last: number | null = null;
-    const ballHist: number[] = [];
-    const fpsHist: number[] = [];
+    let torn = false;
     let raf = 0;
+    let started = false;
+    const unbindLoop: (() => void)[] = [];
 
-    function frame(now: number): void {
-      const raw = (now - (last ?? now)) / 1000;
-      const dt = Number.isFinite(raw) && raw > 0 ? Math.min(raw, MAX_DT) : 0;
-      last = now;
-      const t0 = performance.now();
-      const { config, paused } = ui;
+    function fail(failure: UiState['failure']): void {
+      update({ stage: 'failed', failure });
+    }
 
-      if (!paused) {
-        engine.resize(surface.width, surface.height);
-        engine.step(dt);
+    update({ stage: 'loading', failure: null });
+    const unsupported = probeSupport();
+    if (unsupported) fail(unsupported);
+    else {
+      const reducedMotion = ui.reducedMotion;
+      import('./stage')
+        .then(({ createStage }) => createStage(el, lookParams(ui.config, reducedMotion)))
+        .then((s) => {
+          if (torn) {
+            s.dispose();
+            return;
+          }
+          stage = s;
+          applied = null;
+          applyConfig(ui.config, ui.follow, false);
+          update({ stage: 'ready', failure: null });
+          startLoop(s);
+        })
+        .catch((err: unknown) => {
+          if (!torn) fail(failureFrom(err));
+        });
+    }
+
+    function startLoop(s: Stage): void {
+      started = true;
+      // gestures: tap poke, drag fling, pinch size, grab-throw, tools
+      const pointers = new Map<number, { x: number; y: number }>();
+      let dragStart: { x: number; y: number; id: number } | null = null;
+      let pinchDist: number | null = null;
+      let grabPid: number | null = null;
+      let toolPid: number | null = null;
+
+      function sceneXY(e: PointerEvent): ScreenPoint {
+        const rect = el.getBoundingClientRect();
+        return { x: e.clientX - rect.left, y: e.clientY - rect.top };
       }
-      const tPhys = performance.now() - t0;
 
-      const ctx = surface.ctx;
-      drawBackground(ctx, surface.width, surface.height, config.bg, config.trails);
-      drawWorld(ctx, engine, toolDrag);
-      drawBalls(ctx, engine, config.personality);
-      if (grabBall && grabLast) drawThrowPreview(ctx, grabBall, grabLast.x, grabLast.y);
-
-      // sound impacts
-      const hits = engine.consumeImpacts();
-      if (config.sound && !paused && hits.length) {
-        const voices = hits.length > MAX_VOICES_PER_FRAME ? [...hits].sort((a, b) => b.inten - a.inten).slice(0, MAX_VOICES_PER_FRAME) : hits;
-        for (const h of voices) audio.play(h.inten, config.volume / 100);
+      function onContextMenu(e: MouseEvent): void {
+        e.preventDefault();
       }
 
-      const tRender = performance.now() - t0;
-      const balls = engine.balls.length;
+      function onPointerDown(e: PointerEvent): void {
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        try {
+          el.setPointerCapture(e.pointerId);
+        } catch {
+          /* ignore */
+        }
+        const p = sceneXY(e);
+        const rightClick = e.button === 2;
+        const tool = ui.tool;
 
-      if (config.profiler && profilerSink) {
-        profilerSink.textContent =
-          'physics ' + tPhys.toFixed(2) + ' ms · render ' + tRender.toFixed(2) + ' ms · balls ' + String(balls);
+        if (rightClick) {
+          const removed = s.removeAt(p);
+          if (removed === 'ball') setHint('Ball removed.');
+          else if (removed === 'object') setHint('Object removed.');
+          return;
+        }
+
+        if (tool) {
+          s.beginTool(tool, p);
+          toolPid = e.pointerId;
+          return;
+        }
+
+        if (ui.config.grabThrow && pointers.size === 1 && s.grab(p)) {
+          grabPid = e.pointerId;
+          setHint('Holding a ball. Let go to throw it.');
+          return;
+        }
+
+        s.poke(p);
+        if (pointers.size === 1) dragStart = { x: e.clientX, y: e.clientY, id: e.pointerId };
       }
 
-      frames++;
-      if (now - fpsTime >= 500) {
-        const fps = Math.round((frames * 1000) / (now - fpsTime));
-        ballHist.push(balls);
-        fpsHist.push(fps);
-        if (ballHist.length > 20) ballHist.shift();
-        if (fpsHist.length > 20) fpsHist.shift();
-        const stats: Stats = { balls, fps, ballHist: [...ballHist], fpsHist: [...fpsHist] };
-        for (const l of statsListeners) l(stats);
+      function onPointerMove(e: PointerEvent): void {
+        if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const p = sceneXY(e);
+
+        if (grabPid === e.pointerId) {
+          s.moveGrab(p);
+          return;
+        }
+        if (toolPid === e.pointerId) {
+          s.moveTool(p);
+          return;
+        }
+
+        if (pointers.size === 2) {
+          const [a, b] = [...pointers.values()];
+          if (!a || !b) return;
+          const d = Math.hypot(a.x - b.x, a.y - b.y);
+          if (pinchDist === null) {
+            pinchDist = d;
+            return;
+          }
+          const delta = (d - pinchDist) * 0.04;
+          if (Math.abs(delta) >= 0.5) {
+            pinchDist = d;
+            if (!activeKeys.has('size')) {
+              activeKeys.add('size');
+              pushHistory();
+            }
+            applyConfig({ ...ui.config, size: clamp(ui.config.size + delta, RANGES.size[0], RANGES.size[1]) });
+          }
+        }
+      }
+
+      function onPointerUp(e: PointerEvent): void {
+        const p = sceneXY(e);
+        pointers.delete(e.pointerId);
+        if (pointers.size < 2) pinchDist = null;
+
+        if (grabPid === e.pointerId) {
+          grabPid = null;
+          if (s.releaseGrab()) setHint('Thrown!');
+          return;
+        }
+
+        if (toolPid === e.pointerId) {
+          toolPid = null;
+          const made = s.endTool();
+          if (made === 'pad') setHint('Bounce pad laid on the floor.');
+          else if (made === 'vortex') setHint('Vortex placed.');
+          else if (made === 'block') setHint('Block placed.');
+          return;
+        }
+
+        if (dragStart?.id === e.pointerId) {
+          const dx = e.clientX - dragStart.x;
+          const dy = e.clientY - dragStart.y;
+          if (Math.hypot(dx, dy) < 10 && ui.config.clickSpawn) {
+            if (s.spawnAt(p)) setHint('Ball spawned.');
+          } else if (Math.hypot(dx, dy) > 50) {
+            s.fling(dx, dy);
+            setHint('Fling! All balls shoved in the swipe direction.');
+          }
+          dragStart = null;
+          activeKeys.delete('size');
+          persist();
+        }
+      }
+
+      function onPointerCancel(e: PointerEvent): void {
+        pointers.delete(e.pointerId);
+        if (pointers.size < 2) pinchDist = null;
+        dragStart = null;
+        if (grabPid === e.pointerId) {
+          s.releaseGrab();
+          grabPid = null;
+        }
+        if (toolPid === e.pointerId) {
+          s.cancelTool();
+          toolPid = null;
+        }
+      }
+
+      /** Head parallax: the pointer anywhere on the page nudges the viewer's eye. */
+      function onHeadMove(e: PointerEvent): void {
+        if (e.pointerType === 'touch') return;
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 1 || rect.height < 1) return;
+        s.setHead(((e.clientX - rect.left) / rect.width) * 2 - 1, -(((e.clientY - rect.top) / rect.height) * 2 - 1));
+      }
+
+      el.addEventListener('contextmenu', onContextMenu);
+      el.addEventListener('pointerdown', onPointerDown);
+      el.addEventListener('pointermove', onPointerMove);
+      el.addEventListener('pointerup', onPointerUp);
+      el.addEventListener('pointercancel', onPointerCancel);
+      window.addEventListener('pointermove', onHeadMove, { passive: true });
+      unbindLoop.push(() => {
+        el.removeEventListener('contextmenu', onContextMenu);
+        el.removeEventListener('pointerdown', onPointerDown);
+        el.removeEventListener('pointermove', onPointerMove);
+        el.removeEventListener('pointerup', onPointerUp);
+        el.removeEventListener('pointercancel', onPointerCancel);
+        window.removeEventListener('pointermove', onHeadMove);
+        if (grabPid !== null) s.releaseGrab();
+      });
+
+      // ---- stats + main loop ----
+      let frames = 0;
+      let fpsTime = performance.now();
+      let last: number | null = null;
+      const ballHist: number[] = [];
+      const fpsHist: number[] = [];
+
+      function frame(now: number): void {
+        const raw = (now - (last ?? now)) / 1000;
+        const dt = Number.isFinite(raw) && raw > 0 ? Math.min(raw, MAX_DT) : 0;
+        last = now;
+        const { config, paused } = ui;
+
+        const times = s.frame(dt, paused);
+
+        const hits = s.consumeImpacts();
+        if (config.sound && !paused && hits.length) {
+          const voices = hits.length > MAX_VOICES_PER_FRAME ? [...hits].sort((a, b) => b.inten - a.inten).slice(0, MAX_VOICES_PER_FRAME) : hits;
+          for (const h of voices) audio.play(h.inten, config.volume / 100);
+        }
+
+        const balls = s.ballCount;
+        if (config.profiler && profilerSink) {
+          profilerSink.textContent =
+            'physics ' + times.physics.toFixed(2) + ' ms · render ' + times.render.toFixed(2) + ' ms · balls ' + String(balls);
+        }
+
+        frames++;
+        if (now - fpsTime >= 500) {
+          const fps = Math.round((frames * 1000) / (now - fpsTime));
+          ballHist.push(balls);
+          fpsHist.push(fps);
+          if (ballHist.length > 20) ballHist.shift();
+          if (fpsHist.length > 20) fpsHist.shift();
+          const stats: Stats = { balls, fps, ballHist: [...ballHist], fpsHist: [...fpsHist] };
+          for (const l of statsListeners) l(stats);
+          frames = 0;
+          fpsTime = now;
+        }
+
+        raf = requestAnimationFrame(frame);
+      }
+
+      // Stop the loop while the tab is hidden; restart with a fresh clock (dt 0 on the first frame back).
+      function start(): void {
+        if (raf || document.hidden) return;
+        last = null;
         frames = 0;
-        fpsTime = now;
+        fpsTime = performance.now();
+        raf = requestAnimationFrame(frame);
       }
-
-      raf = requestAnimationFrame(frame);
+      function onVisibility(): void {
+        if (document.hidden) {
+          stop();
+          flushSave();
+        } else start();
+      }
+      document.addEventListener('visibilitychange', onVisibility);
+      unbindLoop.push(() => {
+        document.removeEventListener('visibilitychange', onVisibility);
+      });
+      start();
     }
 
-    // Stop the loop while the tab is hidden; restart with a fresh clock (dt 0 on the first frame back).
-    function start(): void {
-      if (raf || document.hidden) return;
-      last = null;
-      frames = 0;
-      fpsTime = performance.now();
-      raf = requestAnimationFrame(frame);
-    }
     function stop(): void {
       cancelAnimationFrame(raf);
       raf = 0;
     }
-    function onVisibility(): void {
-      if (document.hidden) {
-        stop();
-        flushSave();
-      } else start();
-    }
-    document.addEventListener('visibilitychange', onVisibility);
-    start();
 
-    let torn = false;
     const teardown = (): void => {
       if (torn) return;
       torn = true;
       if (detach === teardown) detach = null;
       stop();
-      document.removeEventListener('visibilitychange', onVisibility);
+      for (const fn of unbindLoop) fn();
       unbindGlobals();
       flushSave();
-      el.removeEventListener('contextmenu', onContextMenu);
-      el.removeEventListener('pointerdown', onPointerDown);
-      el.removeEventListener('pointermove', onPointerMove);
-      el.removeEventListener('pointerup', onPointerUp);
-      el.removeEventListener('pointercancel', onPointerCancel);
-      if (grabBall) engine.releaseGrab();
-      surface.destroy();
-      if (scene === surface) scene = null;
+      if (started && stage) {
+        stage.dispose();
+        stage = null;
+        applied = null;
+      }
     };
     detach = teardown;
     return teardown;
@@ -785,7 +842,7 @@ export function createSimulation(): Simulation {
     audio.close();
   }
 
-  // Apply the starting config to the engine and page (count follows on attach).
+  // Apply the starting config to the page (the stage receives it when it is ready).
   // Not persisted: opening a share link must not overwrite the visitor's own save.
   applyConfig(ui.config, ui.follow, false);
 
@@ -808,10 +865,12 @@ export function createSimulation(): Simulation {
     },
     attach,
     change,
+    changeMany,
     commit,
     resetOne,
     preset,
     physPreset,
+    lighting,
     randomize,
     reset,
     togglePause,

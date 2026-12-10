@@ -1,4 +1,4 @@
-import { DEFAULTS, LABELS, PRESET_NAMES, SLIDER_KEYS } from '../../config/defaults';
+import { DEFAULTS, ENVIRONMENTS, LABELS, MATERIALS, PRESET_NAMES, QUALITIES, SLIDER_KEYS } from '../../config/defaults';
 import type { Simulation } from '../../engine/simulation';
 import type { PaletteCommand } from '../../types/ui';
 import { parseValue } from '../controls/units';
@@ -20,7 +20,7 @@ function themeCommand(theme: ThemeChoice): PaletteCommand {
 }
 
 export function buildCommands(sim: Simulation): PaletteCommand[] {
-  const toggle = (label: string, keyword: string, key: 'grid' | 'reducedMotion' | 'highContrast' | 'trails' | 'sound' | 'sticky' | 'split'): PaletteCommand => ({
+  const toggle = (label: string, keyword: string, key: 'grid' | 'reducedMotion' | 'highContrast' | 'shadows' | 'sound' | 'sticky' | 'split'): PaletteCommand => ({
     label,
     keyword,
     run: () => {
@@ -46,10 +46,31 @@ export function buildCommands(sim: Simulation): PaletteCommand[] {
     themeCommand('system'),
     { label: 'Rainbow on', keyword: 'rainbow', run: () => { sim.change('rainbow', true); } },
     { label: 'Rainbow off', keyword: 'rainbow', run: () => { sim.change('rainbow', false); } },
-    toggle('Toggle grid', 'grid', 'grid'),
+    toggle('Toggle wall grid', 'grid', 'grid'),
     toggle('Toggle reduced motion', 'reduced', 'reducedMotion'),
     toggle('Toggle high contrast', 'contrast', 'highContrast'),
-    toggle('Toggle trails', 'trails', 'trails'),
+    toggle('Toggle shadows', 'shadows', 'shadows'),
+    ...ENVIRONMENTS.map((name) => ({
+      label: 'Lighting: ' + name,
+      keyword: name + ' lighting light environment',
+      run: () => {
+        sim.lighting(name);
+      },
+    })),
+    ...MATERIALS.map((name) => ({
+      label: 'Material: ' + (name === 'metal' ? 'chrome' : name),
+      keyword: (name === 'metal' ? 'chrome metal' : name) + ' material',
+      run: () => {
+        sim.change('material', name);
+      },
+    })),
+    ...QUALITIES.map((q) => ({
+      label: 'Quality: ' + q,
+      keyword: 'quality',
+      run: () => {
+        sim.change('quality', q);
+      },
+    })),
     toggle('Toggle sound', 'sound', 'sound'),
     toggle('Toggle sticky', 'sticky', 'sticky'),
     toggle('Toggle split & merge', 'split', 'split'),

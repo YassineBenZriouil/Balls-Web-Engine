@@ -65,7 +65,7 @@ export default function Onboarding({ open, onDismiss }: OnboardingProps) {
       <div className="w-full max-w-[400px] rounded-card border border-border-subtle bg-surface-card p-6 max-[760px]:rounded-card-mobile max-[760px]:p-card-padding-mobile">
         <Title />
         <p id="onboard-pitch" className="mt-3 text-value text-text-secondary">
-          A bouncing-ball physics toy. Tune gravity and bounce, draw pads and blocks, then fling the balls around.
+          A glass-fronted box of real-looking balls. Pick what they are made of, light them like a studio, draw pads and blocks, then fling them around.
         </p>
         <div className="mt-6 mb-2 text-label uppercase text-text-muted">Shortcuts</div>
         <dl className="flex flex-col">

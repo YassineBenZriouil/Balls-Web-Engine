@@ -1,38 +1,50 @@
 import { useEffect, useRef } from 'react';
 import { useSimulation, useUiState } from '../../simulation-context';
+import Icon from '../icons/Icon';
 import Profiler from '../profiler/Profiler';
 
 /**
- * The canvas. A plain sized container that fills the space left of the control panel
- * (above the sheet's peek on phones), so nothing is simulated under the panel.
+ * The window into the box. A plain sized container that fills the space left of the
+ * control panel (above the sheet's peek on phones); the 3D stage puts its own canvas
+ * in here and follows the container's size with a ResizeObserver.
  */
 export default function Scene() {
   const sim = useSimulation();
-  const { config, tool } = useUiState();
+  const { config, tool, stage, failure } = useUiState();
   const sceneRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const el = sceneRef.current;
-    const canvas = canvasRef.current;
-    if (!el || !canvas) return;
-    return sim.attach(el, canvas);
+    if (!el) return;
+    return sim.attach(el);
   }, [sim]);
 
   const cursor = tool ? 'cursor-crosshair' : config.grabThrow ? 'cursor-grab active:cursor-grabbing' : 'cursor-default';
 
   return (
-    <div id="scene" ref={sceneRef} className="relative min-h-0 flex-1 overflow-hidden" style={{ background: config.bg }}>
-      <canvas ref={canvasRef} className={'block size-full touch-none ' + cursor} aria-label="Ball simulation" />
-      {config.grid && (
-        <svg className="pointer-events-none absolute inset-0 size-full text-balls-grid-line" aria-hidden="true">
-          <defs>
-            <pattern id="balls-grid" width="24" height="24" patternUnits="userSpaceOnUse">
-              <path d="M24 0H0V24" fill="none" stroke="currentColor" strokeWidth="1" opacity="0.6" />
-            </pattern>
-          </defs>
-          <rect width="100%" height="100%" fill="url(#balls-grid)" />
-        </svg>
+    <div
+      id="scene"
+      ref={sceneRef}
+      className={'relative min-h-0 flex-1 touch-none overflow-hidden select-none ' + cursor}
+      style={{ background: config.bg }}
+      data-stage={stage}
+    >
+      {stage === 'loading' && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-live="polite">
+          <span className="balls-loading text-caption text-text-muted">Setting up the box…</span>
+        </div>
+      )}
+      {stage === 'failed' && failure && (
+        <div className="absolute inset-0 flex items-center justify-center p-6">
+          <div role="alert" className="w-full max-w-[380px] rounded-card border border-border-subtle bg-surface-card p-6">
+            <div className="flex items-center gap-2 text-text-primary">
+              <Icon name="info" className="size-icon-md" />
+              <h2 className="text-heading">{failure.title}</h2>
+            </div>
+            <p className="mt-3 text-body text-text-secondary">{failure.detail}</p>
+            <p className="mt-3 text-body text-text-muted">The controls still work and your settings are kept for next time.</p>
+          </div>
+        </div>
       )}
       <Profiler />
     </div>

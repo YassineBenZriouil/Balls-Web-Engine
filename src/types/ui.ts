@@ -1,5 +1,8 @@
 import type { Config, FollowTheme, ResolvedTheme } from './config';
-import type { ToolName } from './engine';
+import type { StageFailure, ToolName } from './engine';
+
+/** The 3D stage loads lazily: three.js and the Rapier WASM arrive after the page. */
+export type StageStatus = 'loading' | 'ready' | 'failed';
 
 export type ToastType = 'info' | 'ok' | 'error';
 
@@ -30,6 +33,9 @@ export interface UiState {
   systemReducedMotion: boolean;
   /** What the engine applies: `config.reducedMotion || systemReducedMotion`. */
   reducedMotion: boolean;
+  stage: StageStatus;
+  /** Set when `stage` is 'failed'. */
+  failure: StageFailure | null;
 }
 
 export interface Stats {

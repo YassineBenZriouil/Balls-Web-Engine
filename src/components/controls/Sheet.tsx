@@ -110,21 +110,15 @@ export default function Sheet({ actions, hint, children }: SheetProps) {
     setSnap(next);
   }
 
-  // The canvas ends at the sheet's top for peek and half, so the balls (which rest on
-  // the floor) stay in view while you tune them. The engine re-measures its canvas on
-  // window resize, so announce one once the sheet has settled.
+  // The scene ends at the sheet's top for peek and half, so the balls (which rest on
+  // the floor) stay in view while you tune them. The 3D stage follows the scene's size
+  // with a ResizeObserver, so no resize event is needed here.
   useEffect(() => {
     if (!phone) {
       delete document.documentElement.dataset.sheet;
       return;
     }
     document.documentElement.dataset.sheet = snap;
-    const t = setTimeout(() => {
-      window.dispatchEvent(new Event('resize'));
-    }, 320);
-    return () => {
-      clearTimeout(t);
-    };
   }, [phone, snap]);
 
   function cycle(): void {
