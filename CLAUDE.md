@@ -140,7 +140,7 @@ src/
 ## Known limits
 
 - Undo/redo covers the config only. Drawn pads, vortices and blocks are not in history: undoing a `reset` or `randomize({ world: true })` restores the settings but not the drawn objects (or the ball positions), and `clearWorld` pushes no history entry at all, so it cannot be undone.
-- The 3D stage needs WebGL2 and WebAssembly; without them the scene shows a failure card. Headless Chromium has no GPU: for screenshots or automated checks, launch it with SwiftShader software-GL flags (e.g. `--use-angle=swiftshader --enable-unsafe-swiftshader`), otherwise WebGL2 may be missing and the stage fails.
+- The 3D stage needs WebGL2 and WebAssembly; without them the scene shows a failure card. For screenshots or automated checks on this Mac, launch headless Chromium with the real GPU (`--use-angle=metal --enable-gpu --ignore-gpu-blocklist`, 60 FPS). Where no GPU is available, use SwiftShader (`--use-angle=swiftshader --enable-unsafe-swiftshader`). It runs at 1–5 FPS, so physics runs slower than real time; wait 20–30 s for scenes to settle.
 - Rapier's `.wasm` is ~3 MB; the box shows "Setting up the box…" until it and the three chunk load.
 - Adaptive resolution only steps the pixel ratio down; it comes back only on a quality change.
 - After a WebGL context loss nothing renders until the browser restores it; the restore only rebuilds the environment map.
