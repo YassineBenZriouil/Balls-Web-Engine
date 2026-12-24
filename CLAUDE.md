@@ -2,7 +2,7 @@
 
 Guidance for Claude Code when working in this repository.
 
-Balls is a realistic 3D bouncing-balls box: a glass-fronted, painted box of PBR balls (plastic, rubber, chrome, brushed, glass, marble) you light like a studio, draw pads/vortices/blocks into, and fling around. Vite 8.4 + React 19.3 + strict TypeScript 6.0, three.js 0.187 (renderer), Rapier 3D 0.21 (`@dimforge/rapier3d`, physics in WASM), Tailwind CSS 4.3 (`@tailwindcss/vite`) on the YBZ Design System, `motion` 15 (only the two vendored React Bits components import it), ESLint 10, `vite-plugin-wasm` 3.6. Single-page app with no backend, hosted on Vercel at https://ybz-balls-web-engine.vercel.app.
+Balls is a realistic 3D bouncing-balls box: a glass-fronted, painted box of PBR balls (plastic, rubber, chrome, brushed, glass, marble) you light like a studio, draw pads/vortices/blocks into, and fling around. Vite 8.4 + React 19.3 + strict TypeScript 6.0, three.js 0.187 (renderer), Rapier 3D 0.21 (`@dimforge/rapier3d`, physics in WASM), Tailwind CSS 4.3 (`@tailwindcss/vite`) on the YBZ Design System, `motion` 15 (only the two vendored React Bits components import it), ESLint 10, `vite-plugin-wasm` 3.6. Single-page app with no backend, hosted on Vercel at https://balls-web-engine.benzriouil.com.
 
 ## Rules
 
@@ -91,7 +91,7 @@ Two vendored React Bits components (TypeScript + Tailwind variant, commit `c58b1
 
 ## Hosting
 
-- Vercel project `ybz-balls-web-engine`, at https://ybz-balls-web-engine.vercel.app. `vercel.json`: `vite` framework, `npm run build`, output `dist`, `cleanUrls`. No rewrites (single page).
+- Vercel project `ybz-balls-web-engine`, at https://balls-web-engine.benzriouil.com. `vercel.json`: `vite` framework, `npm run build`, output `dist`, `cleanUrls`. No rewrites (single page).
 - Headers on every path: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` (camera, microphone, geolocation, payment, usb, serial, bluetooth, hid, midi, motion sensors, browsing-topics all off), `Cross-Origin-Opener-Policy: same-origin`, and a CSP: `default-src 'self'`; `script-src 'self' 'wasm-unsafe-eval' 'sha256-…'`; `style-src 'self'`; `img-src 'self' data:` (the runtime favicon); `font/connect/media/worker-src 'self'`; `object-src 'none'`; `base-uri 'self'`; `form-action 'none'`; `frame-ancestors 'none'`; `upgrade-insecure-requests`. `/assets/*` is `public, max-age=31536000, immutable` (the hashed JS, CSS and `.wasm`).
 - `'wasm-unsafe-eval'` is there for Rapier: without it the browser refuses to compile the WebAssembly module.
 - The CSP `sha256-…` is the hash of the inline theme script (exact text between `<script>` and `</script>`, whitespace included). If that script in `index.html` changes, rebuild and recompute it from the built `dist/index.html`, then update `vercel.json`, or production blocks the script:

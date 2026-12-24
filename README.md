@@ -18,7 +18,7 @@ Look through the glass front of a painted 3D box, choose what the balls are made
   <img alt="Hosted on Vercel" src="https://img.shields.io/badge/hosted_on-Vercel-1d1d1f?style=flat-square" />
 </p>
 
-**[Website](https://ybz-balls-web-engine.vercel.app)** · [Highlights](#highlights) · [Features](#features) · [See it in action](#see-it-in-action) · [Keyboard shortcuts](#keyboard-shortcuts) · [Getting started](#getting-started) · [Architecture](#architecture) · [Tech stack](#tech-stack) · [Deploying](#deploying)
+**[Website](https://balls-web-engine.benzriouil.com)** · [Highlights](#highlights) · [Features](#features) · [See it in action](#see-it-in-action) · [Keyboard shortcuts](#keyboard-shortcuts) · [Getting started](#getting-started) · [Architecture](#architecture) · [Tech stack](#tech-stack) · [Deploying](#deploying)
 
 <br />
 
@@ -216,7 +216,7 @@ Shortcuts are off while you type in a text field.
 
 ## Getting started
 
-Or just try it on the website: **[ybz-balls-web-engine.vercel.app](https://ybz-balls-web-engine.vercel.app)**.
+Or just try it on the website: **[balls-web-engine.benzriouil.com](https://balls-web-engine.benzriouil.com)**.
 
 ### Prerequisites
 
@@ -347,12 +347,12 @@ No open-source license has been chosen. **All rights reserved.** © Yassine Ben 
 
 ## Author
 
-Made by **Yassine Ben Zriouil**: [ybz.vercel.app](https://ybz.vercel.app) · [GitHub @YassineBenZriouil](https://github.com/YassineBenZriouil)
+Made by **Yassine Ben Zriouil**: [yassine.benzriouil.com](https://yassine.benzriouil.com) · [GitHub @YassineBenZriouil](https://github.com/YassineBenZriouil)
 
 <br />
 
 ---
 
 <div align="center">
-  <sub>Made with care by <a href="https://ybz.vercel.app">YBZ</a>.</sub>
+  <sub>Made with care by <a href="https://yassine.benzriouil.com">YBZ</a>.</sub>
 </div>
